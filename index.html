@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TapeWatch — TapeOut Portfolio &amp; TapeGit Push Gas Estimator</title>
-<meta name="description" content="Read-only TapeOut portfolio tracker: live $BEM, TapeLiquid $TAPE, OKB, TapeCode-Test1 NFTs and a TapeGit push gas estimator.">
+<title>TapeWatch — TapeOut Portfolio &amp; $BEM Miners</title>
+<meta name="description" content="Read-only TapeOut portfolio tracker: live $BEM, TapeLiquid $TAPE, OKB, TapeCode-Test1 NFTs and live $BEM miners.">
 <meta name="theme-color" content="#111111">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230784c3'/%3E%3Cpath d='M12 34h9l5-12 8 22 6-14 4 4h8' fill='none' stroke='%23fff' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='50' cy='15' r='6' fill='%23f0b90b'/%3E%3C/svg%3E">
 <script>
@@ -26,7 +26,7 @@
   } catch (e) {}
 })();
 </script>
-<link rel="stylesheet" href="css/styles.css?v=20261228logos">
+<link rel="stylesheet" href="css/styles.css?v=20261228miners">
 </head>
 <body>
 <svg class="sprite" aria-hidden="true" focusable="false">
@@ -79,13 +79,13 @@
       <span class="logo" aria-hidden="true">
         <svg viewBox="0 0 40 40"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0a9ad9"/><stop offset="1" stop-color="#075e8c"/></linearGradient></defs><rect x="1" y="1" width="38" height="38" rx="10" fill="url(#lg)"/><path d="M7 21.5h5.5l3.2-7.5 5 13 3.6-8.5 2.4 3h6.3" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="31.5" cy="9" r="3.6" fill="#f0b90b" stroke="#fff" stroke-width="1.2"/></svg>
       </span>
-      <span class="brand-txt"><strong>Tape<span>Watch</span></strong><small data-i18n="tagline">TapeOut portfolio tracker &amp; TapeGit push gas estimator</small></span>
+      <span class="brand-txt"><strong>Tape<span>Watch</span></strong><small data-i18n="tagline">TapeOut portfolio tracker &amp; $BEM miners</small></span>
     </a>
     <nav class="nav" data-i18n-aria="nav_sections" aria-label="Sections">
       <a href="#ecosystem" data-i18n="nav_overview">Overview</a>
       <a href="#watchlist" data-i18n="watchlist">Watchlist</a>
       <a href="#activity" data-i18n="nav_activity">Activity</a>
-      <a href="#gas" data-i18n="nav_gas">Gas Estimator</a>
+      <a href="#miners" data-i18n="nav_miners">$BEM Miners</a>
     </nav>
   </div>
 </header>
@@ -210,55 +210,29 @@
   </section>
 
 
-  <!-- TapeGit push gas estimator -->
-  <section id="gas" class="card gas-card">
-    <div class="panel-head gas-head">
-      <h3><svg class="ic"><use href="#i-gas"/></svg><span data-i18n="gas_title">TapeGit push gas estimator</span></h3>
-      <span class="badge">X Layer</span>
-    </div>
-    <div class="gas-body">
-      <p class="muted desc" data-i18n="gas_desc">Estimate the X Layer gas for pushing a repository to TapeGit, using the live gas price and OKB price.</p>
-      <div class="gas-layout">
-        <div class="gas-in">
-          <label for="size" data-i18n="size_label">Repository .git size</label>
-          <div class="gas-row">
-            <input id="size" class="input" type="text" inputmode="decimal" value="200" autocomplete="off">
-            <label class="sr" for="unit" data-i18n="unit_label">Unit</label>
-            <div class="sel-wrap"><select id="unit" class="select"><option value="KB">KB</option><option value="MB">MB</option><option value="B">B</option></select></div>
-          </div>
-          <div class="slider-wrap">
-            <input id="size-range" class="slider" type="range" min="0" max="1000" step="1" value="0" data-i18n-aria="slider_label" aria-label="Repository size slider">
-            <div class="slider-scale" aria-hidden="true"><span>1 KB</span><span>100 KB</span><span>1 MB</span><span>10 MB</span></div>
-          </div>
-          <div class="samples presets"><span class="muted small" data-i18n="presets">Presets</span>
-            <button type="button" class="chip" data-preset="50">50 KB</button>
-            <button type="button" class="chip" data-preset="200">200 KB</button>
-            <button type="button" class="chip" data-preset="500">500 KB</button>
-            <button type="button" class="chip" data-preset="1024">1 MB</button>
-            <button type="button" class="chip" data-preset="2048">2 MB</button>
-            <button type="button" class="chip" data-preset="5120">5 MB</button>
-          </div>
-          <p id="size-err" class="status error" hidden></p>
+  <!-- $BEM Miners (live mining rewards) -->
+  <section id="miners" class="card miners-card">
+    <div class="twin-head mn-head">
+      <h3><img class="tk-logo mn-logo" src="assets/bem.jpg" alt="" width="20" height="20" decoding="async"><span data-i18n="mn_title">$BEM Miners</span><span class="live-dot" aria-hidden="true"></span></h3>
+      <div class="mn-tools">
+        <div class="pills" role="group" data-i18n-aria="mn_sort" aria-label="Sort miners">
+          <button type="button" class="pill on" data-msort="mined" aria-pressed="true" data-i18n="mn_top">Top Mined</button>
+          <button type="button" class="pill" data-msort="recent" aria-pressed="false" data-i18n="mn_recent">Most Recent</button>
         </div>
-        <div class="gas-side">
-          <dl class="gas-out">
-            <div class="cost">
-              <div class="cost-main"><dt data-i18n="g_usd">Estimated cost (USD)</dt><dd id="g-usd">—</dd></div>
-              <div class="cost-sub"><dt data-i18n="g_okb">Estimated cost (OKB)</dt><dd id="g-okb">—</dd></div>
-            </div>
-            <div><dt data-i18n="g_bytes">Size in bytes</dt><dd id="g-bytes">—</dd></div>
-            <div><dt data-i18n="g_chunks">Transactions (chunks)</dt><dd id="g-chunks">—</dd></div>
-            <div><dt data-i18n="g_calldata">Calldata gas</dt><dd id="g-calldata">—</dd></div>
-            <div><dt data-i18n="g_overhead">Chunk tx overhead</dt><dd id="g-overhead">—</dd></div>
-            <div class="hl"><dt data-i18n="g_total">Estimated gas</dt><dd id="g-total">—</dd></div>
-            <div><dt data-i18n="g_gasprice">X Layer gas price</dt><dd id="g-gasprice">—</dd></div>
-            <div class="wide"><dt data-i18n="g_storage">Reference incl. contract storage (TapeGit helper formula)</dt><dd id="g-storage">—</dd></div>
-          </dl>
-        </div>
+        <button id="mn-refresh" class="link-btn" type="button"><svg class="ic"><use href="#i-refresh"/></svg><span data-i18n="refresh">Refresh</span></button>
       </div>
-      <p class="muted small formula" data-i18n="gas_formula">Model: TapeGit writes at most 24,000 bytes per transaction (chunk). Gas ≈ chunks × 21,000 + 16 gas per byte (data + ABI overhead).</p>
-      <p class="note small" data-i18n="gas_disclaimer">Estimate only. Container setup, ref updates, contract storage and retries can add extra gas, so the real push may cost more. Check the reference row for a storage-inclusive figure.</p>
     </div>
+    <div class="mn-summary">
+      <div class="mn-stat"><span class="mn-k" data-i18n="mn_active">Active Miners</span><strong id="mn-active">—</strong></div>
+      <div class="mn-stat"><span class="mn-k" data-i18n="mn_total">Total $BEM Mined</span><strong id="mn-total">—</strong><span id="mn-total-usd" class="mn-sub"></span></div>
+      <div class="mn-stat"><span class="mn-k" data-i18n="mn_mints">Total Mints</span><strong id="mn-mints">—</strong></div>
+      <div class="mn-stat"><span class="mn-k" data-i18n="mn_window">Window</span><strong id="mn-window">—</strong><span id="mn-window-sub" class="mn-sub"></span></div>
+    </div>
+    <div class="mn-cols muted" aria-hidden="true">
+      <span>#</span><span data-i18n="mn_col_miner">Miner</span><span class="r" data-i18n="mn_col_mined">$BEM Mined</span><span class="r" data-i18n="mn_mints">Mints</span><span class="r" data-i18n="mn_col_last">Last Mined</span>
+    </div>
+    <ol id="mn-list" class="mn-list"><li class="mn-empty muted" data-i18n="mn_loading">Loading $BEM miners…</li></ol>
+    <div class="twin-foot muted small"><span id="mn-note" data-i18n="mn_note">Wallets that received $BEM mining rewards (mints from 0x000…000) on BNB Chain in the recent window. Click a miner to open its portfolio.</span> <span class="mn-upd">· <span data-i18n="updated">Updated</span> <span id="mn-updated">—</span></span></div>
   </section>
 </main>
 
@@ -273,9 +247,10 @@
   </div>
 </footer>
 
-<script src="js/logic.js?v=20261228logos"></script>
-<script src="js/i18n.js?v=20261228logos"></script>
-<script src="js/app.js?v=20261228logos"></script>
-<script src="js/activity.js?v=20261228logos"></script>
+<script src="js/logic.js?v=20261228miners"></script>
+<script src="js/i18n.js?v=20261228miners"></script>
+<script src="js/app.js?v=20261228miners"></script>
+<script src="js/activity.js?v=20261228miners"></script>
+<script src="js/miners.js?v=20261228miners"></script>
 </body>
 </html>

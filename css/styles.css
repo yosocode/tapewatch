@@ -548,3 +548,50 @@ a:hover { color: var(--blue2); text-decoration: underline; }
 .nft-card { display: inline-flex; flex-direction: column; align-items: center; gap: 3px; text-decoration: none; color: inherit; font-size: 12px; }
 .nft-art { width: 64px; height: 64px; border-radius: 10px; object-fit: cover; display: block; background: #111; border: 1px solid rgba(127,127,127,.25); }
 @media (max-width: 480px) { .nft-art { width: 56px; height: 56px; } .tick { padding-left: 8px; padding-right: 8px; } }
+
+/* ---------- $BEM Miners (home page) ---------- */
+.miners-card { overflow: hidden; margin-top: 16px; }
+.mn-head h3 { gap: 8px; }
+.mn-logo { width: 20px; height: 20px; }
+.mn-tools { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.mn-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-bottom: 1px solid var(--line); background: var(--card2); }
+.mn-stat { padding: 10px 18px; min-width: 0; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 2px; }
+.mn-stat:last-child { border-right: 0; }
+.mn-k { font-size: 11.5px; color: var(--muted); font-weight: 600; letter-spacing: .02em; }
+.mn-stat strong { font-size: 16px; font-weight: 700; overflow-wrap: anywhere; }
+.mn-sub { display: block; font-size: 11.5px; color: var(--muted); font-weight: 400; }
+.mn-cols, .mn-row { display: grid; grid-template-columns: 52px minmax(0, 1.6fr) minmax(0, 1.2fr) 90px minmax(0, 1.2fr); gap: 10px; align-items: center; padding: 9px 18px; }
+.mn-cols { font-size: 12px; font-weight: 600; padding-top: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--line); background: var(--thead); }
+.mn-cols .r { text-align: right; }
+.mn-list { list-style: none; margin: 0; padding: 0; }
+.mn-row { border-bottom: 1px solid var(--line); font-size: 13.5px; }
+.mn-row:last-child { border-bottom: 0; }
+.mn-row:hover { background: var(--hover); }
+.mn-rank .rank { min-width: 30px; }
+.mn-addr { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.mn-addr .wlink { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mn-amt { text-align: right; min-width: 0; }
+.mn-amt b { font-weight: 650; white-space: nowrap; }
+.mn-sym { color: var(--muted); font-weight: 500; font-size: 12px; }
+.mn-mints { text-align: right; font-variant-numeric: tabular-nums; }
+.mn-last { text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 1px; min-width: 0; }
+.mn-tx { display: inline-flex; align-items: center; gap: 3px; font-size: 11.5px; color: var(--blue); text-decoration: none; }
+.mn-tx:hover { text-decoration: underline; }
+.mn-tx .ic { width: 11px; height: 11px; }
+.mn-empty { padding: 28px 18px; text-align: center; font-size: 13px; }
+.mn-mobile-only { display: none; }
+.mn-loading .live-dot { opacity: .5; }
+@media (max-width: 640px) {
+  .mn-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mn-stat { padding: 9px 12px; }
+  .mn-stat:nth-child(2) { border-right: 0; }
+  .mn-stat:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
+  .mn-stat strong { font-size: 14.5px; }
+  .mn-cols { display: none; }
+  .mn-row { grid-template-columns: 36px minmax(0, 1fr) auto; gap: 8px; padding: 10px 12px; }
+  .mn-mints, .mn-last { display: none; }
+  .mn-mobile-only { display: block; }
+  .mn-amt b { font-size: 13.5px; }
+  .mn-head { padding: 10px 12px; }
+  .mn-tools { gap: 8px; }
+}

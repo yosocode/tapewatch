@@ -160,23 +160,23 @@ test('normalizeTrade: unrelated pair / bad maker / missing hash -> null', () => 
   eq(L.normalizeTrade(null, BEM_A, 'bem'), null);
 });
 const topic = a => '0x' + '0'.repeat(24) + a.toLowerCase().replace(/^0x/, '');
-const A1 = '0x1111111111111111111111111111111111111111', A2 = '0x2222222222222222222222222222222222222222';
+const M1 = '0x1111111111111111111111111111111111111111', M2 = '0x2222222222222222222222222222222222222222';
 test('normalizeTransferLog: ERC-20 transfer decodes from/to/amount (8 decimals)', () => {
-  const r = L.normalizeTransferLog({ topics: [L.TRANSFER_TOPIC, topic(A1), topic(A2)], data: '0x' + (265000000n).toString(16), transactionHash: '0xTX1', blockNumber: '0x10', logIndex: '0x2', blockTimestamp: '0x' + (1798455600).toString(16) }, 'bem', 8);
-  eq(r.side, 'transfer'); near(r.amount, 2.65); eq(r.from, A1); eq(r.to, A2); eq(r.wallet, A1); eq(r.block, 16); eq(r.time, 1798455600); eq(r.tx, '0xtx1');
+  const r = L.normalizeTransferLog({ topics: [L.TRANSFER_TOPIC, topic(M1), topic(M2)], data: '0x' + (265000000n).toString(16), transactionHash: '0xTX1', blockNumber: '0x10', logIndex: '0x2', blockTimestamp: '0x' + (1798455600).toString(16) }, 'bem', 8);
+  eq(r.side, 'transfer'); near(r.amount, 2.65); eq(r.from, M1); eq(r.to, M2); eq(r.wallet, M1); eq(r.block, 16); eq(r.time, 1798455600); eq(r.tx, '0xtx1');
 });
 test('normalizeTransferLog: mint and burn sides', () => {
-  const m = L.normalizeTransferLog({ topics: [L.TRANSFER_TOPIC, topic(L.ZERO_ADDR), topic(A2)], data: '0x' + (100000000n).toString(16), transactionHash: '0xtx2' }, 'bem', 8);
-  eq(m.side, 'mint'); eq(m.wallet, A2);
-  const b = L.normalizeTransferLog({ topics: [L.TRANSFER_TOPIC, topic(A1), topic(L.ZERO_ADDR)], data: '0x' + (100000000n).toString(16), transactionHash: '0xtx3' }, 'bem', 8);
+  const m = L.normalizeTransferLog({ topics: [L.TRANSFER_TOPIC, topic(L.ZERO_ADDR), topic(M2)], data: '0x' + (100000000n).toString(16), transactionHash: '0xtx2' }, 'bem', 8);
+  eq(m.side, 'mint'); eq(m.wallet, M2);
+  const b = L.normalizeTransferLog({ topics: [L.TRANSFER_TOPIC, topic(M1), topic(L.ZERO_ADDR)], data: '0x' + (100000000n).toString(16), transactionHash: '0xtx3' }, 'bem', 8);
   eq(b.side, 'burn');
 });
 test('normalizeTransferLog: ERC-721 transfer (tokenId topic) counts 1', () => {
-  const r = L.normalizeTransferLog({ topics: [L.TRANSFER_TOPIC, topic(A1), topic(A2), '0x05'], data: '0x', transactionHash: '0xtx4' }, 'nft', 0);
+  const r = L.normalizeTransferLog({ topics: [L.TRANSFER_TOPIC, topic(M1), topic(M2), '0x05'], data: '0x', transactionHash: '0xtx4' }, 'nft', 0);
   eq(r.amount, 1); eq(r.time, null);
 });
 test('normalizeTransferLog: rejects non-transfer topics', () => {
-  eq(L.normalizeTransferLog({ topics: ['0xdead', topic(A1), topic(A2)], data: '0x0', transactionHash: '0x1' }, 'bem', 8), null);
+  eq(L.normalizeTransferLog({ topics: ['0xdead', topic(M1), topic(M2)], data: '0x0', transactionHash: '0x1' }, 'bem', 8), null);
   eq(L.normalizeTransferLog(null, 'bem', 8), null);
 });
 
@@ -444,5 +444,90 @@ test('address.html and index.html cache-bust script and stylesheet URLs', () => 
   }
 });
 
+{
+console.log('$BEM miners aggregation & sorting');
+const padT = (a) => '0x' + '0'.repeat(24) + a.slice(2).toLowerCase();
+const ZT = '0x' + '0'.repeat(64);
+const M1 = '0x1111111111111111111111111111111111111111';
+const M2 = '0x2222222222222222222222222222222222222222';
+const M3 = '0x3333333333333333333333333333333333333333';
+const hx = (n) => '0x' + n.toString(16);
+const mint = (to, amountBem, block, li, tx, from) => ({
+  topics: [L.TRANSFER_TOPIC, from ? padT(from) : ZT, padT(to)],
+  data: hx(BigInt(Math.round(amountBem * 1e8))), blockNumber: hx(block), logIndex: hx(li), transactionHash: tx || ('0x' + block.toString(16).padStart(64, '0')),
+});
+const sampleLogs = [
+  mint(M1, 1.5, 100, 0), mint(M2, 4, 101, 0), mint(M1, 2.25, 105, 3), mint(M3, 0.5, 110, 1),
+  mint(M2, 1, 103, 0), mint('0x0000000000000000000000000000000000000000', 9, 104, 0),
+  mint(M3, 7, 106, 0, null, M1), // not a mint (from != 0x0) -> ignored
+];
+test('aggregateMiners sums 8-decimal mint rewards per miner and counts mints', () => {
+  const r = L.aggregateMiners(sampleLogs, 8);
+  eq(r.uniqueMiners, 3);
+  eq(r.totalMints, 5);
+  near(r.totalMinedBem, 9.25, 1e-9);
+  const a1 = r.miners.find((m) => m.address === M1);
+  near(a1.minedBem, 3.75, 1e-9); eq(a1.mints, 2); eq(a1.lastBlock, 105);
+});
+test('aggregateMiners records the latest mint tx and excludes the zero address as a miner', () => {
+  const logs = [mint(M1, 1, 100, 0, '0xaaa'), mint(M1, 1, 100, 2, '0xbbb'), mint(M1, 1, 99, 9, '0xccc')];
+  const r = L.aggregateMiners(logs, 8);
+  eq(r.miners[0].lastTx, '0xbbb');
+  eq(r.miners.some((m) => /^0x0{40}$/.test(m.address)), false);
+});
+test('aggregateMiners sorts by mined $BEM descending by default', () => {
+  const r = L.aggregateMiners(sampleLogs, 8);
+  eq(r.miners.map((m) => m.address), [M2, M1, M3]);
+});
+test('sortMiners recent orders by latest mint block first without mutating input', () => {
+  const r = L.aggregateMiners(sampleLogs, 8);
+  const before = r.miners.map((m) => m.address);
+  eq(L.sortMiners(r.miners, 'recent').map((m) => m.address), [M3, M1, M2]);
+  eq(r.miners.map((m) => m.address), before);
+});
+test('aggregateMiners handles empty or malformed logs', () => {
+  eq(L.aggregateMiners([], 8), { miners: [], totalMints: 0, totalMinedBem: 0, uniqueMiners: 0 });
+  eq(L.aggregateMiners([null, {}, { topics: ['0x1'] }], 8).totalMints, 0);
+});
+test('estimateBlockTime uses seconds per block from the head', () => {
+  eq(L.estimateBlockTime(900, 1000, 5000, 0.45), 4955);
+  eq(L.estimateBlockTime(1000, 1000, 5000, 0.45), 5000);
+  eq(L.estimateBlockTime(null, 1000, 5000, 0.45), null);
+});
+
+console.log('$BEM miners UI replaces the TapeGit push gas estimator');
+const idx = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+const addrHtml = fs.readFileSync(path.join(__dirname, '..', 'address.html'), 'utf8');
+const minersJs = fs.readFileSync(path.join(__dirname, '..', 'js', 'miners.js'), 'utf8');
+test('index.html has the #miners section and no gas estimator section or #gas nav link', () => {
+  if (!idx.includes('<section id="miners"')) throw new Error('miners section missing');
+  if (idx.includes('id="gas"') || idx.includes('href="#gas"')) throw new Error('gas estimator still present');
+  if (!idx.includes('href="#miners"')) throw new Error('nav link to miners missing');
+  if (!idx.includes('js/miners.js?v=20261228miners')) throw new Error('miners.js not loaded with cache-buster');
+  if (!idx.includes('assets/bem.jpg')) throw new Error('BEM logo missing');
+});
+test('address.html nav points to the miners section instead of the gas estimator', () => {
+  if (addrHtml.includes('#gas"')) throw new Error('address nav still links #gas');
+  if (!addrHtml.includes('index.html#miners')) throw new Error('address nav miners link missing');
+});
+test('i18n has EN + ZH $BEM Miners labels', () => {
+  if (!i18n.includes("mn_title: '$BEM Miners'") || !i18n.includes("mn_top: 'Top Mined'") || !i18n.includes("mn_recent: 'Most Recent'")) throw new Error('EN missing');
+  if (!i18n.includes("mn_title: '$BEM 矿工'") || !i18n.includes("mn_top: '按挖矿量'") || !i18n.includes("mn_recent: '最新挖矿'")) throw new Error('ZH missing');
+  if (/gas estimator/i.test(i18n.split('\n').filter((l) => /^\s*(title|tagline):/.test(l)).join(' '))) throw new Error('title/tagline still mention gas estimator');
+});
+test('miners.js uses /api/miners first and falls back to a direct 9,000-block publicnode eth_getLogs', () => {
+  if (!minersJs.includes('https://tapewatch.darkhouse.online/api/miners')) throw new Error('API url missing');
+  if (!minersJs.includes('loadApi().catch(function () { return loadRpc(); })')) throw new Error('fallback order wrong');
+  if (!minersJs.includes('https://bsc-rpc.publicnode.com')) throw new Error('publicnode missing');
+  if (!minersJs.includes('FALLBACK_BLOCKS = 9000')) throw new Error('fallback window missing');
+  if (!minersJs.includes("'address.html?addr='")) throw new Error('miner links missing');
+});
+test('worker serves /api/miners with CORS and 60 s edge cache', () => {
+  if (!worker.includes("url.pathname === '/api/miners'")) throw new Error('route missing');
+  if (!worker.includes("'public, max-age=60, s-maxage=60', 'X-TapeWatch-Cache': 'MISS' });\n    if (!body.partial) ctx.waitUntil(cache.put(cacheKey")) throw new Error('miners cache missing');
+  if (!worker.includes('topics: [TRANSFER, ZERO_TOPIC]')) throw new Error('mint topic filter missing');
+});
+
+}
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

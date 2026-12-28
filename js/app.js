@@ -650,6 +650,7 @@
 
   /* ---------- gas estimator ---------- */
   function currentBytes() {
+    if (!$('size') || !$('unit')) return null;
     var v = $('size').value;
     var unit = $('unit').value;
     return L.parseSize(v, unit);

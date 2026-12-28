@@ -545,6 +545,54 @@
     });
     return sortWalletTx(out);
   }
+  /* ---------- $BEM miners (home page): aggregate mint Transfer logs (from = 0x0) by miner ---------- */
+  function hexToNum(h) {
+    if (typeof h === 'number') return h;
+    if (typeof h !== 'string') return null;
+    try { return Number(BigInt(h)); } catch (e) { return null; }
+  }
+  /* logs: eth_getLogs results for $BEM Transfer with topic1 = zero address.
+     Returns { miners: [...all, sorted by minedBem desc], totalMints, totalMinedBem, uniqueMiners }. */
+  function aggregateMiners(logs, decimals) {
+    var dec = decimals === undefined ? 8 : decimals;
+    var map = {}, order = [], totalMints = 0, totalRaw = 0n;
+    (logs || []).forEach(function (lg) {
+      if (!lg || !Array.isArray(lg.topics) || lg.topics.length < 3 || lg.removed) return;
+      var from = topicAddress(lg.topics[1]);
+      var to = topicAddress(lg.topics[2]);
+      if (from !== ZERO_ADDR || !to || to === ZERO_ADDR) return;
+      var raw;
+      try { raw = BigInt(lg.data && lg.data !== '0x' ? lg.data : '0x0'); } catch (e) { return; }
+      var block = hexToNum(lg.blockNumber);
+      var li = hexToNum(lg.logIndex) || 0;
+      if (block === null) return;
+      var m = map[to];
+      if (!m) { m = map[to] = { address: to, raw: 0n, mints: 0, lastBlock: -1, lastIndex: -1, lastTx: null }; order.push(to); }
+      m.raw += raw; m.mints++; totalMints++; totalRaw += raw;
+      if (block > m.lastBlock || (block === m.lastBlock && li >= m.lastIndex)) {
+        m.lastBlock = block; m.lastIndex = li; m.lastTx = typeof lg.transactionHash === 'string' ? lg.transactionHash.toLowerCase() : null;
+      }
+    });
+    var miners = order.map(function (a) {
+      var m = map[a];
+      return { address: a, minedBem: toNumber(m.raw, dec), mints: m.mints, lastBlock: m.lastBlock, lastTx: m.lastTx };
+    });
+    miners = sortMiners(miners, 'mined');
+    return { miners: miners, totalMints: totalMints, totalMinedBem: toNumber(totalRaw, dec), uniqueMiners: miners.length };
+  }
+  /* mode 'mined' (default): most $BEM mined first. mode 'recent': highest lastBlock first. */
+  function sortMiners(miners, mode) {
+    var arr = (miners || []).slice();
+    if (mode === 'recent') arr.sort(function (a, b) { return (b.lastBlock - a.lastBlock) || (b.minedBem - a.minedBem) || (a.address < b.address ? -1 : 1); });
+    else arr.sort(function (a, b) { return (b.minedBem - a.minedBem) || (b.mints - a.mints) || (a.address < b.address ? -1 : 1); });
+    return arr;
+  }
+  /* Estimate a block's unix time from the head block time and seconds per block. */
+  function estimateBlockTime(block, headBlock, headTime, secPerBlock) {
+    if (![block, headBlock, headTime, secPerBlock].every(function (x) { return typeof x === 'number' && isFinite(x); })) return null;
+    return Math.round(headTime - Math.max(0, headBlock - block) * secPerBlock);
+  }
+
   return {
     ZERO_ADDR: ZERO_ADDR, DEAD_ADDR: DEAD_ADDR, TRANSFER_TOPIC: TRANSFER_TOPIC,
     TAPELIQUID_SWAP: TAPELIQUID_SWAP, tapeQuoteCallData: tapeQuoteCallData, parseTapeQuote: parseTapeQuote, tapeSwapOkbPrice: tapeSwapOkbPrice,
@@ -560,6 +608,7 @@
     isAddress: isAddress, normalizeAddress: normalizeAddress, toBigInt: toBigInt,
     formatUnits: formatUnits, toNumber: toNumber, portfolioTotal: portfolioTotal, nftValue: nftValue,
     parseSize: parseSize, estimatePushGas: estimatePushGas, estimateStorageGas: estimateStorageGas,
-    tapegitChunkGas: tapegitChunkGas, pctChange: pctChange, shortAddr: shortAddr
+    tapegitChunkGas: tapegitChunkGas, pctChange: pctChange, shortAddr: shortAddr,
+    aggregateMiners: aggregateMiners, sortMiners: sortMiners, estimateBlockTime: estimateBlockTime
   };
 });

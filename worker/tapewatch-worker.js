@@ -451,6 +451,135 @@ async function apiTx(request, url, ctx) {
   return resp;
 }
 
+/* ---------- /api/miners: $BEM mining rewards (Transfer from 0x0) aggregated per miner ----------
+   ONE eth_getLogs call over the latest ~9,000 BSC blocks (about 1.1 h at ~0.45 s/block). The earlier version fired
+   4 parallel eth_getLogs calls at bsc-rpc.publicnode.com, and publicnode answered Cloudflare's shared egress with
+   HTTP 429. Sources are tried one at a time (never in parallel); publicnode serves eth_getLogs only for roughly the
+   latest ~10,000 BSC blocks. If a source rejects the range, its newer half is tried once. */
+const MINER_SOURCES = [
+  { url: 'https://bsc-rpc.publicnode.com', span: 9000 },
+  { url: 'https://bsc.publicnode.com', span: 9000 },
+  { url: 'https://bsc.leorpc.com/?api_key=FREE', span: 9000 },
+];
+const MINER_HEAD_RPCS = ['https://bsc-rpc.publicnode.com', 'https://bsc.publicnode.com', 'https://bsc-dataseed.bnbchain.org', 'https://bsc.leorpc.com/?api_key=FREE'];
+const ZERO_TOPIC = '0x' + '0'.repeat(64);
+const MINER_TOP = 30;
+const BSC_SEC_PER_BLOCK = 0.45;
+
+async function minerLogs(url, from, to) {
+  const r = await rpc([url], { jsonrpc: '2.0', id: 1, method: 'eth_getLogs', params: [{
+    address: BEM, fromBlock: hex(from), toBlock: hex(to), topics: [TRANSFER, ZERO_TOPIC],
+  }] }, 8000);
+  if (!r || !Array.isArray(r.result)) throw new Error('bad logs response');
+  return r.result;
+}
+async function minerWindow(head) {
+  const errors = [];
+  for (const src of MINER_SOURCES) {
+    let span = src.span;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const from = Math.max(0, head - span + 1);
+      try {
+        return { from, to: head, logs: await minerLogs(src.url, from, head), source: src.url, trimmed: span < src.span };
+      } catch (e) {
+        const msg = String(e && e.message || e);
+        errors.push(new URL(src.url).hostname + ': ' + msg.slice(0, 60));
+        if (attempt === 0 && /archive|range|limit exceeded|too many|response size/i.test(msg) && !/429/.test(msg) && span > 1500) { span = Math.floor(span / 2); continue; }
+        break;
+      }
+    }
+  }
+  throw new Error('mint logs unavailable: ' + errors.join(' | ').slice(0, 240));
+}
+function minerUnits(v) {
+  const base = 100000000n;
+  return Number(v / base) + Number(v % base) / 1e8;
+}
+function aggregateMinerLogs(logs) {
+  const map = new Map();
+  let totalMints = 0, totalRaw = 0n;
+  for (const lg of logs) {
+    if (!lg || !Array.isArray(lg.topics) || lg.topics.length < 3 || lg.removed) continue;
+    const from = topicAddr(lg.topics[1]);
+    const to = topicAddr(lg.topics[2]);
+    if (from !== ZERO || !to || to === ZERO) continue;
+    let raw;
+    try { raw = BigInt(lg.data && lg.data !== '0x' ? lg.data : '0x0'); } catch (e) { continue; }
+    const block = parseInt(lg.blockNumber, 16);
+    const li = lg.logIndex ? parseInt(lg.logIndex, 16) : 0;
+    if (!Number.isFinite(block)) continue;
+    let m = map.get(to);
+    if (!m) { m = { address: to, raw: 0n, mints: 0, lastBlock: -1, lastIndex: -1, lastTx: null }; map.set(to, m); }
+    m.raw += raw; m.mints++; totalMints++; totalRaw += raw;
+    if (block > m.lastBlock || (block === m.lastBlock && li >= m.lastIndex)) {
+      m.lastBlock = block; m.lastIndex = li; m.lastTx = typeof lg.transactionHash === 'string' ? lg.transactionHash.toLowerCase() : null;
+    }
+  }
+  const miners = [...map.values()].map((m) => ({ address: m.address, minedBem: minerUnits(m.raw), mints: m.mints, lastBlock: m.lastBlock, lastTx: m.lastTx }));
+  miners.sort((a, b) => (b.minedBem - a.minedBem) || (b.mints - a.mints) || (a.address < b.address ? -1 : 1));
+  return { miners, totalMints, totalMinedBem: minerUnits(totalRaw) };
+}
+
+async function buildMiners(t0) {
+  const back = 8000;
+  const headRes = await rpc(MINER_HEAD_RPCS, { jsonrpc: '2.0', id: 1, method: 'eth_getBlockByNumber', params: ['latest', false] }, 5000);
+  const headObj = Array.isArray(headRes) ? headRes[0] && headRes[0].result : headRes && headRes.result;
+  if (!headObj || !headObj.number) throw new Error('latest block unavailable');
+  const head = parseInt(headObj.number, 16);
+  const headTime = parseInt(headObj.timestamp, 16);
+  const win = await minerWindow(head);
+  let secPerBlock = BSC_SEC_PER_BLOCK;
+  try {
+    const older = await rpc(MINER_HEAD_RPCS, { jsonrpc: '2.0', id: 1, method: 'eth_getBlockByNumber', params: [hex(Math.max(0, head - back)), false] }, 4000);
+    const ob = older && older.result;
+    if (ob && ob.timestamp) {
+      const s = (headTime - parseInt(ob.timestamp, 16)) / back;
+      if (s > 0.2 && s < 3) secPerBlock = s;
+    }
+  } catch (e) {}
+  const seen = new Set();
+  const logs = [];
+  for (const lg of win.logs) {
+    const k = lg.transactionHash + ':' + lg.logIndex;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    const bn = parseInt(lg.blockNumber, 16);
+    if (bn < win.from) continue;
+    logs.push(lg);
+  }
+  const agg = aggregateMinerLogs(logs);
+  const windowBlocks = head - win.from + 1;
+  const miners = agg.miners.slice(0, MINER_TOP).map((m) => Object.assign({}, m, {
+    lastTime: Math.round(headTime - Math.max(0, head - m.lastBlock) * secPerBlock),
+  }));
+  return {
+    ok: true, windowBlocks, windowHours: Math.round(windowBlocks * secPerBlock / 36) / 100,
+    fromBlock: win.from, headBlock: head, headTime, secPerBlock: Math.round(secPerBlock * 1000) / 1000,
+    totalMints: agg.totalMints, totalMinedBem: agg.totalMinedBem, uniqueMiners: agg.miners.length,
+    miners, partial: !!win.trimmed, source: new URL(win.source).hostname, ms: Date.now() - t0,
+  };
+}
+
+async function apiMiners(request, ctx) {
+  const t0 = Date.now();
+  const cache = caches.default;
+  const cacheKey = new Request('https://tapewatch.darkhouse.online/api/miners?v=1', { method: 'GET' });
+  const hit = await cache.match(cacheKey);
+  if (hit) {
+    let obj = null;
+    try { obj = JSON.parse(await hit.text()); } catch (e) { obj = null; }
+    if (obj) { obj.cached = true; obj.ms = Date.now() - t0; return json(obj, 200, { 'Cache-Control': 'public, max-age=60, s-maxage=60', 'X-TapeWatch-Cache': 'HIT' }); }
+  }
+  try {
+    const body = await buildMiners(t0);
+    const resp = json(body, 200, { 'Cache-Control': body.partial ? 'public, max-age=20' : 'public, max-age=60, s-maxage=60', 'X-TapeWatch-Cache': 'MISS' });
+    if (!body.partial) ctx.waitUntil(cache.put(cacheKey, resp.clone()));
+    return resp;
+  } catch (e) {
+    return json({ ok: false, error: String(e && e.message || e), ms: Date.now() - t0 }, 502, { 'Cache-Control': 'no-store' });
+  }
+}
+
 async function proxy(request, url) {
   let path = url.pathname;
   if (path === '/tapewatch') path = '/';
@@ -482,6 +611,7 @@ export default {
       if (request.method !== 'GET' && request.method !== 'HEAD') return json({ ok: false, error: 'method not allowed' }, 405);
       if (url.pathname === '/api/tx') return apiTx(request, url, ctx);
       if (url.pathname === '/api/nft-meta') return apiNftMeta(url);
+      if (url.pathname === '/api/miners') return apiMiners(request, ctx);
       if (url.pathname === '/api/health') return json({ ok: true, service: 'tapewatch-worker' });
       return json({ ok: false, error: 'not found' }, 404);
     }
