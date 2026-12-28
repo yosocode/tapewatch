@@ -456,40 +456,50 @@ async function apiTx(request, url, ctx) {
    4 parallel eth_getLogs calls at bsc-rpc.publicnode.com, and publicnode answered Cloudflare's shared egress with
    HTTP 429. Sources are tried one at a time (never in parallel); publicnode serves eth_getLogs only for roughly the
    latest ~10,000 BSC blocks. If a source rejects the range, its newer half is tried once. */
-const MINER_SOURCES = [
-  { url: 'https://bsc-rpc.publicnode.com', span: 9000 },
-  { url: 'https://bsc.publicnode.com', span: 9000 },
-  { url: 'https://bsc.leorpc.com/?api_key=FREE', span: 9000 },
-];
-const MINER_HEAD_RPCS = ['https://bsc-rpc.publicnode.com', 'https://bsc.publicnode.com', 'https://bsc-dataseed.bnbchain.org', 'https://bsc.leorpc.com/?api_key=FREE'];
+/* ---------- /api/miners: $BEM mining rewards (Transfer from 0x0) aggregated per miner ----------
+   bsc-rpc.publicnode.com answers Cloudflare's shared egress with HTTP 429 for eth_getLogs, while
+   bsc.api.pocket.network answers Workers but caps eth_getLogs at 500 blocks on some backend nodes.
+   So the edge reads 4 parallel 500-block chunks (2,000 blocks, about 15 min) from pocket.network and caches the
+   result for 60 s. The browser additionally reads 9,000 blocks straight from publicnode (see js/miners.js). */
+const MINER_POCKET = 'https://bsc.api.pocket.network';
+const MINER_HEAD_RPCS = ['https://bsc.api.pocket.network', 'https://bsc-dataseed.bnbchain.org', 'https://bsc-dataseed1.defibit.io'];
 const ZERO_TOPIC = '0x' + '0'.repeat(64);
 const MINER_TOP = 30;
+const MINER_CHUNK = 500;
+const MINER_CHUNKS = 4;
 const BSC_SEC_PER_BLOCK = 0.45;
 
 async function minerLogs(url, from, to) {
   const r = await rpc([url], { jsonrpc: '2.0', id: 1, method: 'eth_getLogs', params: [{
     address: BEM, fromBlock: hex(from), toBlock: hex(to), topics: [TRANSFER, ZERO_TOPIC],
-  }] }, 8000);
+  }] }, 6000);
   if (!r || !Array.isArray(r.result)) throw new Error('bad logs response');
   return r.result;
 }
-async function minerWindow(head) {
-  const errors = [];
-  for (const src of MINER_SOURCES) {
-    let span = src.span;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const from = Math.max(0, head - span + 1);
-      try {
-        return { from, to: head, logs: await minerLogs(src.url, from, head), source: src.url, trimmed: span < src.span };
-      } catch (e) {
-        const msg = String(e && e.message || e);
-        errors.push(new URL(src.url).hostname + ': ' + msg.slice(0, 60));
-        if (attempt === 0 && /archive|range|limit exceeded|too many|response size/i.test(msg) && !/429/.test(msg) && span > 1500) { span = Math.floor(span / 2); continue; }
-        break;
-      }
-    }
+async function minerChunk(from, to) {
+  try { return { from, to, logs: await minerLogs(MINER_POCKET, from, to) }; } catch (e) {
+    try { return { from, to, logs: await minerLogs(MINER_POCKET, from, to) }; } // one retry (another backend node)
+    catch (e2) { return { from, to, logs: null, error: String(e2 && e2.message || e2).slice(0, 100) }; }
   }
-  throw new Error('mint logs unavailable: ' + errors.join(' | ').slice(0, 240));
+}
+async function minerWindow(head) {
+  const ranges = [];
+  for (let i = 0; i < MINER_CHUNKS; i++) {
+    const to = head - i * MINER_CHUNK;
+    ranges.push([Math.max(0, to - MINER_CHUNK + 1), to]);
+  }
+  const chunks = await Promise.all(ranges.map(([f, t]) => minerChunk(f, t)));
+  const ok = chunks.filter((c) => Array.isArray(c.logs));
+  if (!ok.length) throw new Error('mint logs unavailable: ' + (chunks[0] && chunks[0].error || ''));
+  // Contiguous coverage from the head backwards.
+  let coveredFrom = head + 1;
+  for (const c of ok.slice().sort((x, y) => y.to - x.to)) {
+    if (c.to >= coveredFrom - 1 && c.from < coveredFrom) coveredFrom = c.from;
+  }
+  if (coveredFrom > head) throw new Error('mint logs unavailable: newest chunk failed');
+  const logs = [];
+  for (const c of ok) for (const lg of c.logs) if (parseInt(lg.blockNumber, 16) >= coveredFrom) logs.push(lg);
+  return { from: coveredFrom, to: head, logs, source: MINER_POCKET, trimmed: coveredFrom > ranges[ranges.length - 1][0] };
 }
 function minerUnits(v) {
   const base = 100000000n;
@@ -521,22 +531,13 @@ function aggregateMinerLogs(logs) {
 }
 
 async function buildMiners(t0) {
-  const back = 8000;
   const headRes = await rpc(MINER_HEAD_RPCS, { jsonrpc: '2.0', id: 1, method: 'eth_getBlockByNumber', params: ['latest', false] }, 5000);
   const headObj = Array.isArray(headRes) ? headRes[0] && headRes[0].result : headRes && headRes.result;
   if (!headObj || !headObj.number) throw new Error('latest block unavailable');
   const head = parseInt(headObj.number, 16);
   const headTime = parseInt(headObj.timestamp, 16);
   const win = await minerWindow(head);
-  let secPerBlock = BSC_SEC_PER_BLOCK;
-  try {
-    const older = await rpc(MINER_HEAD_RPCS, { jsonrpc: '2.0', id: 1, method: 'eth_getBlockByNumber', params: [hex(Math.max(0, head - back)), false] }, 4000);
-    const ob = older && older.result;
-    if (ob && ob.timestamp) {
-      const s = (headTime - parseInt(ob.timestamp, 16)) / back;
-      if (s > 0.2 && s < 3) secPerBlock = s;
-    }
-  } catch (e) {}
+  const secPerBlock = BSC_SEC_PER_BLOCK;
   const seen = new Set();
   const logs = [];
   for (const lg of win.logs) {

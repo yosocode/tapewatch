@@ -1,5 +1,5 @@
 /* TapeWatch $BEM Miners (home page) — live $BEM mining rewards (Transfer from 0x0) per miner.
-   Primary: TapeWatch API /api/miners (edge-cached). Fallback: one 9,000-block eth_getLogs call to public BSC RPC. */
+   Loads both the browser's direct 9,000-block eth_getLogs to publicnode and the edge API /api/miners, and shows whichever covers more blocks. */
 (function () {
   'use strict';
   var root = document.getElementById('miners');
@@ -141,7 +141,19 @@
     S.loading = true; S.error = false;
     root.classList.add('mn-loading');
     if (!S.data) render();
-    return loadApi().catch(function () { return loadRpc(); }).then(function (d) {
+    // Ask the browser's own publicnode read (9,000 blocks) and the edge API (4 x 500 blocks) together and keep
+    // whichever covers more blocks; if one fails, the other is used.
+    var rpcP = loadRpc().then(function (d) { return d; }, function () { return null; });
+    var apiP = loadApi().then(function (d) { return d; }, function () { return null; });
+    return Promise.all([rpcP, apiP]).then(function (res) {
+      var best = null;
+      res.forEach(function (d) {
+        if (!d) return;
+        if (!best || (d.windowBlocks || 0) > (best.windowBlocks || 0) || ((d.windowBlocks || 0) === (best.windowBlocks || 0) && (d.uniqueMiners || 0) > (best.uniqueMiners || 0))) best = d;
+      });
+      if (!best) throw new Error('miners unavailable');
+      return best;
+    }).then(function (d) {
       if (seq !== S.seq) return;
       S.data = d; S.loading = false;
       var u = $('mn-updated');

@@ -503,7 +503,7 @@ test('index.html has the #miners section and no gas estimator section or #gas na
   if (!idx.includes('<section id="miners"')) throw new Error('miners section missing');
   if (idx.includes('id="gas"') || idx.includes('href="#gas"')) throw new Error('gas estimator still present');
   if (!idx.includes('href="#miners"')) throw new Error('nav link to miners missing');
-  if (!idx.includes('js/miners.js?v=20261228miners')) throw new Error('miners.js not loaded with cache-buster');
+  if (!idx.includes('js/miners.js?v=20261229miners2')) throw new Error('miners.js not loaded with cache-buster');
   if (!idx.includes('assets/bem.jpg')) throw new Error('BEM logo missing');
 });
 test('address.html nav points to the miners section instead of the gas estimator', () => {
@@ -515,9 +515,9 @@ test('i18n has EN + ZH $BEM Miners labels', () => {
   if (!i18n.includes("mn_title: '$BEM 矿工'") || !i18n.includes("mn_top: '按挖矿量'") || !i18n.includes("mn_recent: '最新挖矿'")) throw new Error('ZH missing');
   if (/gas estimator/i.test(i18n.split('\n').filter((l) => /^\s*(title|tagline):/.test(l)).join(' '))) throw new Error('title/tagline still mention gas estimator');
 });
-test('miners.js uses /api/miners first and falls back to a direct 9,000-block publicnode eth_getLogs', () => {
+test('miners.js loads the direct 9,000-block publicnode eth_getLogs and /api/miners together and keeps the richer window', () => {
   if (!minersJs.includes('https://tapewatch.darkhouse.online/api/miners')) throw new Error('API url missing');
-  if (!minersJs.includes('loadApi().catch(function () { return loadRpc(); })')) throw new Error('fallback order wrong');
+  if (!minersJs.includes('var rpcP = loadRpc()') || !minersJs.includes('var apiP = loadApi()') || !minersJs.includes('Promise.all([rpcP, apiP])')) throw new Error('parallel browser/API load missing');
   if (!minersJs.includes('https://bsc-rpc.publicnode.com')) throw new Error('publicnode missing');
   if (!minersJs.includes('FALLBACK_BLOCKS = 9000')) throw new Error('fallback window missing');
   if (!minersJs.includes("'address.html?addr='")) throw new Error('miner links missing');
