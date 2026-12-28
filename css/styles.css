@@ -145,6 +145,16 @@ a:hover { text-decoration: underline; }
   .lookup { flex-direction: column; }
   .lookup .btn { width: 100%; }
   .total-v { font-size: 26px; }
-  .tbl th, .tbl td { padding: 9px 10px; font-size: 13.5px; }
+  /* Portfolio table becomes stacked cards so every column is visible without sideways scrolling */
+  .table-wrap { overflow-x: visible; border: 0; }
+  .tbl, .tbl tbody, .tbl tr, .tbl td { display: block; width: 100%; }
+  .tbl thead { display: none; }
+  .tbl tr { border: 1px solid var(--line); border-radius: 12px; margin-bottom: 8px; padding: 6px 12px; background: var(--card2); }
+  .tbl td { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 5px 0; border-bottom: 1px dashed var(--line); white-space: normal; text-align: right; font-size: 13.5px; }
+  .tbl td:last-child { border-bottom: 0; }
+  .tbl td::before { content: attr(data-label); color: var(--muted); font-size: 12px; font-weight: 500; text-align: left; flex: none; }
+  .tbl td:first-child { font-size: 15px; }
+  .tbl td:first-child, .tbl td:nth-child(2) { text-align: right; }
+  .tbl td .sub { display: inline; margin-left: 6px; }
   .gas-out { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

@@ -160,6 +160,25 @@
       c.className = 'chg ' + (chg > 0 ? 'up' : chg < 0 ? 'down' : '');
     }
   }
+  /* Keep the last good value when a public API is briefly unavailable (e.g. rate limit). */
+  var CACHE_KEY = 'tapewatch-last-prices';
+  function savePriceCache() {
+    try {
+      lsSet(CACHE_KEY, JSON.stringify({ prices: state.prices, gasPriceWei: state.gasPriceWei === null ? null : state.gasPriceWei.toString(), block: state.block, at: Date.now() }));
+    } catch (e) {}
+  }
+  function loadPriceCache() {
+    try {
+      var c = JSON.parse(lsGet(CACHE_KEY) || 'null');
+      if (!c || !c.prices) return;
+      Object.keys(state.prices).forEach(function (k) {
+        if (state.prices[k] === null && typeof c.prices[k] === 'number' && Number.isFinite(c.prices[k])) state.prices[k] = c.prices[k];
+      });
+      if (state.gasPriceWei === null && c.gasPriceWei) state.gasPriceWei = BigInt(c.gasPriceWei);
+      if (state.block === null && typeof c.block === 'number') state.block = c.block;
+    } catch (e) {}
+  }
+
   function setEcoFail(id) {
     var el = $(id);
     el.textContent = t('unavailable');
@@ -173,38 +192,40 @@
     jobs.push(geckoToken('bsc', L.TOKENS.BEM.address).then(function (r) {
       state.prices.bem = r.price; state.prices.bemChg = r.chg;
       if (r.price === null) setEcoFail('eco-bem'); else setEco('eco-bem', fmtUsd(r.price, true), r.chg);
-    }).catch(function () { state.prices.bem = null; setEcoFail('eco-bem'); }));
+    }).catch(function () { if (state.prices.bem === null) setEcoFail('eco-bem'); else setEco('eco-bem', fmtUsd(state.prices.bem, true), state.prices.bemChg); }));
 
     jobs.push(geckoToken('x-layer', L.TOKENS.TAPE.address).then(function (r) {
       state.prices.tape = r.price; state.prices.tapeChg = r.chg;
       if (r.price === null) setEcoFail('eco-tape'); else setEco('eco-tape', fmtUsd(r.price, true), r.chg);
-    }).catch(function () { state.prices.tape = null; setEcoFail('eco-tape'); }));
+    }).catch(function () { if (state.prices.tape === null) setEcoFail('eco-tape'); else setEco('eco-tape', fmtUsd(state.prices.tape, true), state.prices.tapeChg); }));
 
     jobs.push(Promise.all([okbPrice().catch(function () { return null; }), okbChange()]).then(function (r) {
-      state.prices.okb = Number.isFinite(r[0]) ? r[0] : null; state.prices.okbChg = r[1];
+      if (Number.isFinite(r[0])) state.prices.okb = r[0];
+      if (r[1] !== null) state.prices.okbChg = r[1];
       if (state.prices.okb === null) setEcoFail('eco-okb'); else setEco('eco-okb', fmtUsd(state.prices.okb), r[1]);
     }));
 
     jobs.push(floorPrice().then(function (f) {
-      state.prices.floor = f;
-      if (f === null) setEcoFail('eco-floor'); else setEco('eco-floor', fmtNum(f, 4) + ' OKB');
+      if (f !== null) state.prices.floor = f;
+      if (state.prices.floor === null) setEcoFail('eco-floor'); else setEco('eco-floor', fmtNum(state.prices.floor, 4) + ' OKB');
     }));
 
-    jobs.push(bnbPrice().then(function (p) { state.prices.bnb = p; }));
+    jobs.push(bnbPrice().then(function (p) { if (typeof p === 'number' && Number.isFinite(p)) state.prices.bnb = p; }));
 
     jobs.push(rpcCall('xlayer', 'eth_gasPrice', []).then(function (r) {
       state.gasPriceWei = BigInt(r);
       setEco('eco-gas', fmtNum(Number(state.gasPriceWei) / 1e9, 4) + ' gwei');
-    }).catch(function () { state.gasPriceWei = null; setEcoFail('eco-gas'); }));
+    }).catch(function () { if (state.gasPriceWei === null) setEcoFail('eco-gas'); else setEco('eco-gas', fmtNum(Number(state.gasPriceWei) / 1e9, 4) + ' gwei'); }));
 
     jobs.push(rpcCall('xlayer', 'eth_blockNumber', []).then(function (r) {
       state.block = parseInt(r, 16);
       setEco('eco-block', '#' + state.block.toLocaleString('en-US'));
-    }).catch(function () { state.block = null; setEcoFail('eco-block'); }));
+    }).catch(function () { if (state.block === null) setEcoFail('eco-block'); else setEco('eco-block', '#' + state.block.toLocaleString('en-US')); }));
 
     return Promise.all(jobs).then(function () {
       var now = new Date();
       $('eco-updated').textContent = t('updated') + ' ' + now.toLocaleTimeString(state.lang === 'zh' ? 'zh-CN' : 'en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      savePriceCache();
       renderPortfolio();
       renderGas();
       document.documentElement.setAttribute('data-eco-loaded', '1');
@@ -294,9 +315,11 @@
       tr.setAttribute('data-asset', r.key);
       var balTxt = r.bal === null ? t('lookup_failed') : r.bal;
       var valTxt = r.bal === null ? '—' : fmtUsd(usd[r.key]);
+      var labels = ['col_asset', 'col_chain', 'col_balance', 'col_price', 'col_value'];
       [r.name, r.chain, balTxt, r.price, valTxt].forEach(function (txt, i) {
         var td = document.createElement('td');
         td.textContent = txt;
+        td.setAttribute('data-label', t(labels[i]));
         if (i === 2 && r.extra) {
           var s = document.createElement('span');
           s.className = 'sub';
@@ -489,6 +512,7 @@
     try { q = new URL(location.href).searchParams.get('addr'); } catch (e) {}
     if (q) lookup(q, false);
 
+    loadPriceCache();
     loadEcosystem();
     setInterval(loadEcosystem, 60000);
   }
