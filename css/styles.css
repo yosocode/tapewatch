@@ -523,6 +523,8 @@ a:hover { color: var(--blue2); text-decoration: underline; }
   .wtx-tbl td.wtx-c-amt, .wtx-tbl td.wtx-c-usd, .wtx-tbl td.wtx-c-tx { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding-top: 4px; text-align: right; font-size: 13px; font-weight: 500; }
   .wtx-tbl td:nth-child(2) { margin-top: 0; padding-top: 0; border-top: 0; }
   .wtx-tbl td:last-child { font-size: 13px; font-weight: 500; }
+  .wtx-tbl td.wtx-c-tx { grid-column: 1 / -1; grid-row: auto; align-self: stretch; text-align: right; }
+  .wtx-tbl td.wtx-c-age { grid-column: 3; grid-row: 1; }
   .wtx-foot { padding: 9px 12px; }
 }
 @media (max-width: 380px) {
