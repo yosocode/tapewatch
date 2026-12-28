@@ -66,7 +66,7 @@
       wtx_scanning: 'Loading transfer history…', wtx_showing: 'Showing the latest {n} of {m} transfers.',
       wtx_none: 'No $BEM, $TAPE or TapeCode-Test1 transfers found for this wallet.',
       wtx_bem_failed: '$BEM transfers could not be read right now.', wtx_xl_failed: '$TAPE / NFT transfers could not be read right now.',
-      wtx_full: 'Full history:', wtx_full_history: 'full history (archive scan)',
+      wtx_full: 'Full history:', wtx_full_history: 'full history (archive scan)', wtx_api: 'Full transfer history via TapeWatch API',
     },
     zh: {
       title: 'TapeWatch — TapeOut 资产追踪与 TapeGit 推送 Gas 估算',
@@ -133,7 +133,7 @@
       wtx_scanning: '正在加载转账历史…', wtx_showing: '显示最新 {n} 笔，共 {m} 笔转账。',
       wtx_none: '未找到该钱包的 $BEM、$TAPE 或 TapeCode-Test1 转账。',
       wtx_bem_failed: '暂时无法读取 $BEM 转账。', wtx_xl_failed: '暂时无法读取 $TAPE / NFT 转账。',
-      wtx_full: '完整历史：', wtx_full_history: '完整历史（归档扫描）',
+      wtx_full: '完整历史：', wtx_full_history: '完整历史（归档扫描）', wtx_api: '完整转账历史（TapeWatch API）',
     }
   };
 })(typeof self !== 'undefined' ? self : this);

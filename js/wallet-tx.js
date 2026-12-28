@@ -271,7 +271,7 @@
     return null;
   }
   function writeCache() {
-    if (S.src.bem !== 'full' && S.src.xl !== 'full') return;
+    if (S.src.bem !== 'full' && S.src.xl !== 'full' && S.src.bem !== 'api') return;
     try { localStorage.setItem(cacheKey(S.wallet), JSON.stringify({ at: Date.now(), rows: S.rows, src: S.src })); } catch (e) {}
   }
 
@@ -302,6 +302,33 @@
     });
   }
 
+  /* ---------- TapeWatch API (tapewatch.darkhouse.online) ---------- */
+  var API_BASE = 'https://tapewatch.darkhouse.online/api/tx?addr=';
+  function apiRow(r) {
+    if (!r || !r.token) return null;
+    var tx = String(r.tx || r.txHash || '').toLowerCase();
+    var time = r.time != null ? r.time : (r.ts != null ? r.ts : null);
+    return {
+      id: r.id || (tx + ':' + (r.logIndex || 0) + ':' + r.token),
+      token: r.token, dir: String(r.dir || '').toLowerCase(), from: r.from || null, to: r.to || null,
+      amount: typeof r.amount === 'number' ? r.amount : (r.amount == null ? null : Number(r.amount)),
+      tokenId: r.tokenId != null ? r.tokenId : null, kind: r.kind || 'transfer',
+      tx: tx, time: time, block: r.block != null ? r.block : null, logIndex: r.logIndex || 0
+    };
+  }
+  function loadApi(wallet) {
+    var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 6000);
+    var opts = ctrl ? { signal: ctrl.signal } : {};
+    return fetch(API_BASE + encodeURIComponent(wallet), opts).then(function (res) {
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.json();
+    }).then(function (j) {
+      if (!j || j.ok !== true || !Array.isArray(j.rows)) throw new Error('bad api response');
+      return j.rows.map(apiRow).filter(Boolean);
+    }).finally(function () { clearTimeout(timer); });
+  }
+
   function load(force) {
     if (!S.wallet) return Promise.resolve();
     var seq = ++S.seq;
@@ -313,7 +340,8 @@
     S.fromCache = !!cached;
     setBusy(true);
     render();
-    return Promise.all([loadChain(seq, 'bsc'), loadChain(seq, 'xl')]).then(function () {
+    function scanFallback() {
+      return Promise.all([loadChain(seq, 'bsc'), loadChain(seq, 'xl')]).then(function () {
       if (seq !== S.seq) return;
       S.loading = false; S.done = true;
       S.error = !!(S.errBem && S.errXl);
@@ -322,6 +350,21 @@
       setBusy(false);
       render();
       document.documentElement.setAttribute('data-wtx-loaded', '1');
+      });
+    }
+    // Fast path: the TapeWatch API returns the full history for any wallet in ~1-2 s.
+    return loadApi(S.wallet).then(function (rows) {
+      if (seq !== S.seq) return;
+      S.rows = rows;
+      S.src = { bem: 'api', xl: 'api' };
+      S.loading = false; S.done = true; S.error = false;
+      writeCache();
+      setBusy(false);
+      render();
+      document.documentElement.setAttribute('data-wtx-loaded', '1');
+    }, function () {
+      if (seq !== S.seq) return;
+      return scanFallback();
     });
   }
 
@@ -439,6 +482,9 @@
         if (S.src[key] === 'recent' && win) return label + ': ' + t('wtx_last') + ' ' + win.blocks.toLocaleString('en-US') + ' ' + t('wtx_blocks') + ' (~' + mins + ' ' + t('wtx_min') + ')';
         return null;
       }
+      if (S.src.bem === 'api' || S.src.xl === 'api') {
+        w.textContent = t('wtx_api') + (rows.length > ROWS ? ' ' + t('wtx_showing').replace('{n}', String(ROWS)).replace('{m}', String(rows.length)) : '');
+      } else {
       var pb = part('$BEM', 'bem', S.window.bem, S.window.bem ? Math.round(S.window.bem.blocks * 0.45 / 60) : 0);
       var px = part('$TAPE / NFT', 'xl', S.window.xl, S.window.xl ? Math.max(1, Math.round(S.window.xl.blocks / 60)) : 0);
       if (pb) parts.push(pb);
@@ -451,6 +497,7 @@
       if (S.errBem && !S.loading) txt += ' ' + t('wtx_bem_failed');
       if (S.errXl && !S.loading) txt += ' ' + t('wtx_xl_failed');
       w.textContent = txt.trim();
+      }
     }
     if (S.wallet) {
       $('wtx-bsc').href = 'https://bscscan.com/tokentxns?a=' + S.wallet;

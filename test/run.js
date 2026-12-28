@@ -411,5 +411,27 @@ test('sortWalletTx orders BSC and X Layer rows by time, not by block number', ()
   eq(L.sortWalletTx(rows).map(r => r.id), ['xl2', 'xl', 'bsc']);
 });
 
+console.log('TapeWatch API fast path');
+const fs = require('fs');
+const path = require('path');
+const wtx = fs.readFileSync(path.join(__dirname, '..', 'js', 'wallet-tx.js'), 'utf8');
+const i18n = fs.readFileSync(path.join(__dirname, '..', 'js', 'i18n.js'), 'utf8');
+const worker = fs.readFileSync(path.join(__dirname, '..', 'worker', 'tapewatch-worker.js'), 'utf8');
+test('wallet-tx.js calls the TapeWatch API first with a 6 s timeout', () => {
+  if (!wtx.includes("https://tapewatch.darkhouse.online/api/tx?addr=")) throw new Error('API url missing');
+  if (!wtx.includes('return loadApi(S.wallet).then(')) throw new Error('API not first');
+  if (!wtx.includes('}, 6000);')) throw new Error('6 s timeout missing');
+  if (!wtx.includes('return scanFallback();')) throw new Error('fallback missing');
+});
+test('i18n has EN + ZH TapeWatch API footer text', () => {
+  if (!i18n.includes("wtx_api: 'Full transfer history via TapeWatch API'")) throw new Error('EN missing');
+  if (!i18n.includes("wtx_api: '完整转账历史（TapeWatch API）'")) throw new Error('ZH missing');
+});
+test('worker serves /api/tx and proxies the GitHub Pages app', () => {
+  if (!worker.includes("url.pathname === '/api/tx'")) throw new Error('api route missing');
+  if (!worker.includes("https://yosocode.github.io/tapewatch")) throw new Error('proxy missing');
+  if (!worker.includes("'Access-Control-Allow-Origin': '*'")) throw new Error('CORS missing');
+});
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
