@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-theme-pref="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TapeWatch — TapeOut Portfolio &amp; TapeGit Push Gas Estimator</title>
+<meta name="description" content="Read-only TapeOut portfolio tracker: live $BEM, TapeLiquid $TAPE, OKB, TapeCode-Test1 NFTs and a TapeGit push gas estimator.">
+<meta name="theme-color" content="#0b0d12">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0d12'/%3E%3Ccircle cx='32' cy='32' r='18' fill='none' stroke='%23f5b942' stroke-width='5'/%3E%3Ccircle cx='32' cy='32' r='6' fill='%23f5b942'/%3E%3C/svg%3E">
+<script>
+/* Theme + language before first paint (no flash). */
+(function () {
+  var d = document.documentElement;
+  try {
+    var p = localStorage.getItem('tapewatch-theme') || 'auto';
+    if (['auto', 'dark', 'light', 'black'].indexOf(p) === -1) p = 'auto';
+    var r = p;
+    if (p === 'auto') r = window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+    d.setAttribute('data-theme', r);
+    d.setAttribute('data-theme-pref', p);
+    var q = new URLSearchParams(location.search).get('lang');
+    var l = (q === 'zh' || q === 'en') ? q : localStorage.getItem('tapewatch-lang');
+    if (l === 'zh') d.lang = 'zh-CN';
+  } catch (e) {}
+})();
+</script>
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap top-in">
+    <a class="brand" href="./" aria-label="TapeWatch">
+      <span class="logo" aria-hidden="true"></span>
+      <span class="brand-txt"><strong>TapeWatch</strong><small data-i18n="tagline">TapeOut portfolio tracker &amp; TapeGit push gas estimator</small></span>
+    </a>
+    <nav class="nav" aria-label="Sections">
+      <a href="#ecosystem" data-i18n="nav_eco">Ecosystem</a>
+      <a href="#portfolio" data-i18n="nav_portfolio">Portfolio</a>
+      <a href="#gas" data-i18n="nav_gas">Gas estimator</a>
+    </nav>
+    <div class="controls">
+      <label class="sr" for="theme" data-i18n="theme_label">Theme</label>
+      <select id="theme" class="select">
+        <option value="auto" data-i18n="theme_auto">Auto</option>
+        <option value="dark" data-i18n="theme_dark">Dark</option>
+        <option value="light" data-i18n="theme_light">Light</option>
+        <option value="black" data-i18n="theme_black">Black</option>
+      </select>
+      <button id="lang-toggle" class="btn ghost" type="button">中文</button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <h1>Tape<span>Watch</span></h1>
+    <p data-i18n="subtitle">Live $BEM, $TAPE, OKB and TapeCode-Test1 holdings for any wallet — read-only, no wallet connect.</p>
+  </section>
+
+  <section id="ecosystem" class="card">
+    <div class="card-head">
+      <h2 data-i18n="eco_title">Live ecosystem</h2>
+      <div class="head-right"><span id="eco-updated" class="muted small"></span><button id="refresh" class="btn ghost small-btn" type="button" data-i18n="refresh">Refresh</button></div>
+    </div>
+    <div class="eco-grid">
+      <div class="eco" data-eco="bem"><span class="eco-k" data-i18n="eco_bem">$BEM price</span><strong id="eco-bem" class="eco-v" data-loading="1">Loading…</strong><span id="eco-bem-chg" class="chg"></span><span class="eco-s" data-i18n="eco_bem_sub">BNB Chain · GeckoTerminal</span></div>
+      <div class="eco" data-eco="tape"><span class="eco-k" data-i18n="eco_tape">$TAPE price</span><strong id="eco-tape" class="eco-v" data-loading="1">Loading…</strong><span id="eco-tape-chg" class="chg"></span><span class="eco-s" data-i18n="eco_tape_sub">TapeLiquid · X Layer · GeckoTerminal</span></div>
+      <div class="eco" data-eco="okb"><span class="eco-k" data-i18n="eco_okb">OKB price</span><strong id="eco-okb" class="eco-v" data-loading="1">Loading…</strong><span id="eco-okb-chg" class="chg"></span><span class="eco-s" data-i18n="eco_okb_sub">OKB / USDT</span></div>
+      <div class="eco" data-eco="floor"><span class="eco-k" data-i18n="eco_floor">TapeCode-Test1 floor</span><strong id="eco-floor" class="eco-v" data-loading="1">Loading…</strong><span class="eco-s" data-i18n="eco_floor_sub">X Layer · OKX via darkhouse.online</span></div>
+      <div class="eco" data-eco="gas"><span class="eco-k" data-i18n="eco_gas">X Layer gas</span><strong id="eco-gas" class="eco-v" data-loading="1">Loading…</strong><span class="eco-s" data-i18n="eco_gas_sub">eth_gasPrice</span></div>
+      <div class="eco" data-eco="block"><span class="eco-k" data-i18n="eco_block">X Layer block</span><strong id="eco-block" class="eco-v" data-loading="1">Loading…</strong><span class="eco-s" data-i18n="eco_block_sub">latest block</span></div>
+    </div>
+  </section>
+
+  <section id="portfolio" class="card">
+    <h2 data-i18n="pf_title">Wallet portfolio lookup</h2>
+    <p class="muted" data-i18n="pf_desc">Paste any 0x address. Balances are read directly from public BSC and X Layer RPC nodes.</p>
+    <form id="lookup-form" class="lookup" novalidate>
+      <label class="sr" for="addr" data-i18n="addr_label">Wallet address</label>
+      <input id="addr" class="input mono" type="text" inputmode="text" autocomplete="off" spellcheck="false" placeholder="0x…" data-i18n-ph="addr_ph">
+      <button class="btn primary" type="submit" data-i18n="lookup">Look up</button>
+    </form>
+    <div class="samples">
+      <span class="muted small" data-i18n="samples">Try a sample:</span>
+      <button type="button" class="chip" data-sample="test" data-i18n="sample_test">Test wallet</button>
+      <button type="button" class="chip" data-sample="nft" data-i18n="sample_nft">NFT + $BEM holder</button>
+      <button type="button" class="chip" data-sample="tape" data-i18n="sample_tape">$TAPE holder</button>
+    </div>
+    <p id="pf-status" class="status" role="status" aria-live="polite"></p>
+
+    <div class="watch">
+      <h3 data-i18n="watchlist">Watchlist</h3>
+      <ul id="watch-list" class="watch-list"></ul>
+      <p id="watch-empty" class="muted small" data-i18n="watch_empty">No saved wallets yet. Look up an address and tap “Save to watchlist”.</p>
+    </div>
+
+    <p id="pf-empty" class="empty" data-i18n="empty_state">Enter a wallet address above to see its TapeOut holdings.</p>
+
+    <div id="pf-result" hidden>
+      <div class="total">
+        <div>
+          <span class="muted small" data-i18n="total_title">Total portfolio value</span>
+          <strong id="pf-total" class="total-v">—</strong>
+          <span id="pf-partial" class="muted small" hidden></span>
+        </div>
+        <div class="total-actions">
+          <code id="pf-addr" class="mono"></code>
+          <button id="watch-toggle" class="btn ghost small-btn" type="button" hidden></button>
+          <button id="share" class="btn ghost small-btn" type="button" data-i18n="share">Copy share link</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="tbl">
+          <thead><tr>
+            <th data-i18n="col_asset">Asset</th><th data-i18n="col_chain">Chain</th><th data-i18n="col_balance">Balance</th><th data-i18n="col_price">Price</th><th data-i18n="col_value">USD value</th>
+          </tr></thead>
+          <tbody id="pf-rows"></tbody>
+        </table>
+      </div>
+      <div class="links">
+        <span class="muted small" data-i18n="links">Explorer links</span>
+        <a id="lnk-bscscan" href="https://bscscan.com" target="_blank" rel="noopener" data-i18n="link_bscscan">BscScan</a>
+        <a id="lnk-oklink" href="https://www.oklink.com/x-layer" target="_blank" rel="noopener" data-i18n="link_oklink">OKLink X Layer</a>
+        <a id="lnk-market" href="https://darkhouse.online/" target="_blank" rel="noopener" data-i18n="link_market">TapeOut NFT Marketplace</a>
+        <a id="lnk-tapeliquid" href="https://tapeliquid.net/" target="_blank" rel="noopener" data-i18n="link_tapeliquid">TapeLiquid</a>
+        <a id="lnk-tape-token" href="https://www.oklink.com/x-layer" target="_blank" rel="noopener" data-i18n="link_tape_token">$TAPE on OKLink</a>
+      </div>
+    </div>
+  </section>
+
+  <section id="gas" class="card">
+    <h2 data-i18n="gas_title">TapeGit push gas estimator</h2>
+    <p class="muted" data-i18n="gas_desc">Estimate the X Layer gas for pushing a repository to TapeGit, using the live gas price and OKB price.</p>
+    <div class="gas-in">
+      <label for="size" data-i18n="size_label">Repository .git size</label>
+      <div class="gas-row">
+        <input id="size" class="input" type="text" inputmode="decimal" value="200" autocomplete="off">
+        <label class="sr" for="unit" data-i18n="unit_label">Unit</label>
+        <select id="unit" class="select"><option value="KB">KB</option><option value="MB">MB</option><option value="B">B</option></select>
+      </div>
+      <div class="samples"><span class="muted small" data-i18n="presets">Presets</span>
+        <button type="button" class="chip" data-preset="50">50 KB</button>
+        <button type="button" class="chip" data-preset="200">200 KB</button>
+        <button type="button" class="chip" data-preset="650">650 KB</button>
+        <button type="button" class="chip" data-preset="2048">2 MB</button>
+      </div>
+      <p id="size-err" class="status error" hidden></p>
+    </div>
+    <dl class="gas-out">
+      <div><dt data-i18n="g_bytes">Size in bytes</dt><dd id="g-bytes">—</dd></div>
+      <div><dt data-i18n="g_chunks">Transactions (chunks)</dt><dd id="g-chunks">—</dd></div>
+      <div><dt data-i18n="g_calldata">Calldata gas</dt><dd id="g-calldata">—</dd></div>
+      <div><dt data-i18n="g_overhead">Chunk tx overhead</dt><dd id="g-overhead">—</dd></div>
+      <div class="hl"><dt data-i18n="g_total">Estimated gas</dt><dd id="g-total">—</dd></div>
+      <div><dt data-i18n="g_gasprice">X Layer gas price</dt><dd id="g-gasprice">—</dd></div>
+      <div class="hl"><dt data-i18n="g_okb">Estimated cost (OKB)</dt><dd id="g-okb">—</dd></div>
+      <div class="hl"><dt data-i18n="g_usd">Estimated cost (USD)</dt><dd id="g-usd">—</dd></div>
+      <div class="wide"><dt data-i18n="g_storage">Reference incl. contract storage (TapeGit helper formula)</dt><dd id="g-storage">—</dd></div>
+    </dl>
+    <p class="muted small" data-i18n="gas_formula">Model: TapeGit writes at most 24,000 bytes per transaction (chunk). Gas ≈ chunks × 21,000 + 16 gas per byte (data + ABI overhead).</p>
+    <p class="note small" data-i18n="gas_disclaimer">Estimate only. Container setup, ref updates, contract storage and retries can add extra gas, so the real push may cost more. Check the reference row for a storage-inclusive figure.</p>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <p data-i18n="footer_ro">Read-only. TapeWatch never asks for a wallet connection, signature or private key.</p>
+    <p><span data-i18n="footer_os">Open source (MIT) · Built for TapeGit</span> · <a href="https://github.com/yosocode/tapewatch" target="_blank" rel="noopener">GitHub</a> · <a href="https://tapegit.com/" target="_blank" rel="noopener">TapeGit</a></p>
+    <p class="muted" data-i18n="footer_data">Data: public BSC &amp; X Layer RPC, GeckoTerminal, OKX, darkhouse.online.</p>
+  </div>
+</footer>
+
+<script src="js/logic.js"></script>
+<script src="js/i18n.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
