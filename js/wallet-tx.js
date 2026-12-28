@@ -313,7 +313,8 @@
       token: r.token, dir: String(r.dir || '').toLowerCase(), from: r.from || null, to: r.to || null,
       amount: typeof r.amount === 'number' ? r.amount : (r.amount == null ? null : Number(r.amount)),
       tokenId: r.tokenId != null ? r.tokenId : null, kind: r.kind || 'transfer',
-      tx: tx, time: time, block: r.block != null ? r.block : null, logIndex: r.logIndex || 0
+      tx: tx, time: time, block: r.block != null ? r.block : null, logIndex: r.logIndex || 0,
+      image: typeof r.image === 'string' && /^https:\/\//.test(r.image) ? r.image : null
     };
   }
   function loadApi(wallet) {
@@ -407,6 +408,72 @@
     return { bem: p.bem, tape: p.tape, okb: p.okb, floor: p.floor };
   }
 
+  /* ---------- NFT artwork ---------- */
+  var RYAN = 'assets/ryan-pfp.jpg';
+  var NFT_META = 'https://tapewatch.darkhouse.online/api/nft-meta?id=';
+  var nftImg = {};   // tokenId -> image URL (or null when unknown)
+  var nftPending = {};
+  var LOGO = { bem: 'assets/bem.jpg', tape: 'assets/tape.jpg' };
+  function safeImg(u) { return typeof u === 'string' && /^https:\/\//.test(u) ? u : null; }
+  function fetchNftImage(id) {
+    if (nftPending[id]) return nftPending[id];
+    nftPending[id] = fetch(NFT_META + encodeURIComponent(id)).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+      nftImg[id] = j && safeImg(j.image) ? j.image : null;
+      return nftImg[id];
+    }, function () { nftImg[id] = null; return null; });
+    return nftPending[id];
+  }
+  function nftThumb(id, src, cls, size) {
+    var im = document.createElement('img');
+    im.className = cls; im.alt = 'NFT #' + id; im.width = size; im.height = size;
+    im.loading = 'lazy'; im.decoding = 'async';
+    im.setAttribute('data-nft-id', String(id));
+    im.onerror = function () { im.onerror = null; im.src = RYAN; };
+    im.src = src || RYAN;
+    return im;
+  }
+  function resolveMissingImages() {
+    var ids = {};
+    S.rows.forEach(function (r) {
+      if (r.token !== 'nft' || r.tokenId === null || r.tokenId === undefined) return;
+      var id = String(r.tokenId);
+      if (safeImg(r.image)) nftImg[id] = r.image;
+      else if (!(id in nftImg) && !nftPending[id]) ids[id] = 1;
+    });
+    var list = Object.keys(ids).slice(0, 40);
+    if (!list.length) return;
+    Promise.all(list.map(fetchNftImage)).then(function () { render(); });
+  }
+  function renderNftGallery() {
+    var box = $('nft-gallery'), items = $('nft-gallery-items');
+    if (!box || !items) return;
+    var wallet = String(S.wallet || '').toLowerCase();
+    var nftRows = S.rows.filter(function (r) { return r.token === 'nft' && r.tokenId !== null && r.tokenId !== undefined; })
+      .sort(function (a, b) { return (a.block || 0) - (b.block || 0) || (a.logIndex || 0) - (b.logIndex || 0); });
+    var owned = {};
+    nftRows.forEach(function (r) {
+      var id = String(r.tokenId);
+      var to = String(r.to || '').toLowerCase(), from = String(r.from || '').toLowerCase();
+      if (to === wallet) owned[id] = r;
+      else if (from === wallet) delete owned[id];
+      else if (r.dir === 'in') owned[id] = r;
+      else if (r.dir === 'out') delete owned[id];
+    });
+    var ids = Object.keys(owned).sort(function (a, b) { return Number(a) - Number(b); });
+    items.innerHTML = '';
+    if (!ids.length) { box.hidden = true; return; }
+    ids.forEach(function (id) {
+      var fig = el('a', 'nft-card');
+      fig.href = 'https://www.oklink.com/x-layer/nft/' + '0x0e91460d6823c711643e650a9a4c0cc21de41614' + '/' + id;
+      fig.target = '_blank'; fig.rel = 'noopener noreferrer';
+      fig.title = 'TapeCode-Test1 NFT #' + id;
+      fig.appendChild(nftThumb(id, nftImg[id] || safeImg(owned[id].image), 'nft-art', 96));
+      fig.appendChild(el('span', 'nft-card-id', '#' + id));
+      items.appendChild(fig);
+    });
+    box.hidden = false;
+  }
+
   function render() {
     var body = $('wtx-rows');
     if (!body) return;
@@ -420,7 +487,18 @@
       d.appendChild(el('span', 'dir dir-' + r.dir, t('dir_' + r.dir)));
       tr.appendChild(d);
       var a = td(t('col_asset'), 'wtx-c-asset');
-      a.appendChild(el('span', 'tbadge tb-' + r.token, r.token === 'bem' ? '$BEM' : r.token === 'tape' ? '$TAPE' : ('NFT #' + (r.tokenId !== null ? r.tokenId : '?'))));
+      var badge = el('span', 'tbadge tb-' + r.token);
+      if (r.token === 'nft') {
+        var nid = r.tokenId !== null && r.tokenId !== undefined ? String(r.tokenId) : '?';
+        badge.appendChild(nftThumb(nid, nftImg[nid] || safeImg(r.image), 'nft-thumb', 26));
+        badge.appendChild(document.createTextNode('NFT #' + nid));
+      } else {
+        var lg = document.createElement('img');
+        lg.className = 'badge-logo'; lg.src = LOGO[r.token] || LOGO.bem; lg.alt = ''; lg.width = 16; lg.height = 16; lg.decoding = 'async';
+        badge.appendChild(lg);
+        badge.appendChild(document.createTextNode(r.token === 'bem' ? '$BEM' : '$TAPE'));
+      }
+      a.appendChild(badge);
       if (r.kind !== 'transfer') a.appendChild(el('span', 'wtx-kind muted', t('side_' + r.kind)));
       tr.appendChild(a);
       var f = td(t('wtx_from'), 'wtx-c-from'); f.appendChild(addrLink(r.from)); tr.appendChild(f);
@@ -509,6 +587,8 @@
       $('wtx-bsc').href = 'https://bscscan.com/tokentxns?a=' + S.wallet;
       $('wtx-oklink').href = 'https://www.oklink.com/x-layer/address/' + S.wallet;
     }
+    renderNftGallery();
+    if (S.done) resolveMissingImages();
   }
   function setBusy(b) {
     var btn = $('wtx-refresh');

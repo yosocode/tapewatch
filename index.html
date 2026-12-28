@@ -26,7 +26,7 @@
   } catch (e) {}
 })();
 </script>
-<link rel="stylesheet" href="css/styles.css?v=20261228api">
+<link rel="stylesheet" href="css/styles.css?v=20261228logos">
 </head>
 <body>
 <svg class="sprite" aria-hidden="true" focusable="false">
@@ -50,9 +50,11 @@
 <div class="ticker">
   <div class="wrap ticker-in">
     <div class="tick-list">
-      <span class="tick"><span class="tick-k">$BEM:</span> <b id="tk-bem" class="tick-v">…</b> <span id="tk-bem-chg" class="chg"></span></span>
-      <span class="tick"><span class="tick-k">$TAPE:</span> <b id="tk-tape" class="tick-v">…</b> <span id="tk-tape-chg" class="chg"></span></span>
-      <span class="tick tick-okb"><span class="tick-k">OKB:</span> <b id="tk-okb" class="tick-v">…</b></span>
+      <span class="tick"><img class="tk-logo" src="assets/bem.jpg" alt="" width="18" height="18" loading="eager" decoding="async"><span class="tick-k">$BEM:</span> <b id="tk-bem" class="tick-v">…</b> <span id="tk-bem-chg" class="chg"></span></span>
+      <span class="tick"><img class="tk-logo" src="assets/tape.jpg" alt="" width="18" height="18" loading="eager" decoding="async"><span class="tick-k">$TAPE:</span> <b id="tk-tape" class="tick-v">…</b> <span id="tk-tape-chg" class="chg"></span></span>
+      <span class="tick tick-okb"><img class="tk-logo" src="assets/okb.png" alt="" width="18" height="18" loading="eager" decoding="async"><span class="tick-k">OKB:</span> <b id="tk-okb" class="tick-v">…</b></span>
+      <span class="tick"><img class="tk-logo" src="assets/bnb.png" alt="" width="18" height="18" decoding="async"><span class="tick-k">BNB:</span> <b id="tk-bnb" class="tick-v">…</b></span>
+      <span class="tick"><img class="tk-logo tk-logo-ryan" src="assets/ryan-pfp.jpg" alt="" width="18" height="18" decoding="async"><span class="tick-k">TapeCode Floor:</span> <b id="tk-floor" class="tick-v">…</b></span>
       <span class="tick"><span class="tick-k" data-i18n="tick_gas">X Layer Gas:</span> <b id="tk-gas" class="tick-v">…</b></span>
     </div>
     <div class="controls">
@@ -126,19 +128,19 @@
   <section id="ecosystem" class="card stats">
     <div class="stats-grid">
       <div class="stat" data-eco="bem">
-        <span class="stat-ic"><svg class="ic"><use href="#i-coin"/></svg></span>
+        <span class="stat-ic stat-ic-logo"><img class="stat-logo" src="assets/bem.jpg" alt="" width="18" height="18" loading="eager" decoding="async"></span>
         <div class="stat-body"><span class="stat-k" data-i18n="eco_bem">$BEM price</span><div class="stat-line"><strong id="eco-bem" class="eco-v" data-loading="1">Loading…</strong><span id="eco-bem-chg" class="chg"></span></div><span class="stat-s" data-i18n="eco_bem_sub">BNB Chain · DexScreener</span></div>
       </div>
       <div class="stat" data-eco="tape">
-        <span class="stat-ic"><svg class="ic"><use href="#i-drop"/></svg></span>
+        <span class="stat-ic stat-ic-logo"><img class="stat-logo" src="assets/tape.jpg" alt="" width="18" height="18" loading="eager" decoding="async"></span>
         <div class="stat-body"><span class="stat-k" data-i18n="eco_tape">$TAPE price</span><div class="stat-line"><strong id="eco-tape" class="eco-v" data-loading="1">Loading…</strong><span id="eco-tape-chg" class="chg"></span></div><span class="stat-s" data-i18n="eco_tape_sub">X Layer · TapeLiquid swap quote</span></div>
       </div>
       <div class="stat" data-eco="okb">
-        <span class="stat-ic"><svg class="ic"><use href="#i-layers"/></svg></span>
+        <span class="stat-ic stat-ic-logo"><img class="stat-logo" src="assets/okb.png" alt="" width="18" height="18" loading="eager" decoding="async"></span>
         <div class="stat-body"><span class="stat-k" data-i18n="eco_okb">OKB price</span><div class="stat-line"><strong id="eco-okb" class="eco-v" data-loading="1">Loading…</strong><span id="eco-okb-chg" class="chg"></span></div><span class="stat-s" data-i18n="eco_okb_sub">OKB / USDT</span></div>
       </div>
       <div class="stat" data-eco="floor">
-        <span class="stat-ic"><svg class="ic"><use href="#i-image"/></svg></span>
+        <span class="stat-ic stat-ic-logo"><img class="stat-logo" src="assets/ryan-pfp.jpg" alt="" width="18" height="18" loading="eager" decoding="async"></span>
         <div class="stat-body"><span class="stat-k" data-i18n="eco_floor">TapeCode-Test1 floor</span><div class="stat-line"><strong id="eco-floor" class="eco-v" data-loading="1">Loading…</strong></div><span class="stat-s" data-i18n="eco_floor_sub">X Layer · OKX via darkhouse.online</span></div>
       </div>
       <div class="stat" data-eco="gas">
@@ -271,9 +273,9 @@
   </div>
 </footer>
 
-<script src="js/logic.js?v=20261228api"></script>
-<script src="js/i18n.js?v=20261228api"></script>
-<script src="js/app.js?v=20261228api"></script>
-<script src="js/activity.js?v=20261228api"></script>
+<script src="js/logic.js?v=20261228logos"></script>
+<script src="js/i18n.js?v=20261228logos"></script>
+<script src="js/app.js?v=20261228logos"></script>
+<script src="js/activity.js?v=20261228logos"></script>
 </body>
 </html>

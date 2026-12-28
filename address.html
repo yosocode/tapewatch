@@ -24,7 +24,7 @@
   } catch (e) {}
 })();
 </script>
-<link rel="stylesheet" href="css/styles.css?v=20261228api">
+<link rel="stylesheet" href="css/styles.css?v=20261228logos">
 </head>
 <body class="addr-page">
 <svg class="sprite" aria-hidden="true" focusable="false">
@@ -48,9 +48,11 @@
 <div class="ticker">
   <div class="wrap ticker-in">
     <div class="tick-list">
-      <span class="tick"><span class="tick-k">$BEM:</span> <b id="tk-bem" class="tick-v">…</b> <span id="tk-bem-chg" class="chg"></span></span>
-      <span class="tick"><span class="tick-k">$TAPE:</span> <b id="tk-tape" class="tick-v">…</b> <span id="tk-tape-chg" class="chg"></span></span>
-      <span class="tick tick-okb"><span class="tick-k">OKB:</span> <b id="tk-okb" class="tick-v">…</b></span>
+      <span class="tick"><img class="tk-logo" src="assets/bem.jpg" alt="" width="18" height="18" loading="eager" decoding="async"><span class="tick-k">$BEM:</span> <b id="tk-bem" class="tick-v">…</b> <span id="tk-bem-chg" class="chg"></span></span>
+      <span class="tick"><img class="tk-logo" src="assets/tape.jpg" alt="" width="18" height="18" loading="eager" decoding="async"><span class="tick-k">$TAPE:</span> <b id="tk-tape" class="tick-v">…</b> <span id="tk-tape-chg" class="chg"></span></span>
+      <span class="tick tick-okb"><img class="tk-logo" src="assets/okb.png" alt="" width="18" height="18" loading="eager" decoding="async"><span class="tick-k">OKB:</span> <b id="tk-okb" class="tick-v">…</b></span>
+      <span class="tick"><img class="tk-logo" src="assets/bnb.png" alt="" width="18" height="18" decoding="async"><span class="tick-k">BNB:</span> <b id="tk-bnb" class="tick-v">…</b></span>
+      <span class="tick"><img class="tk-logo tk-logo-ryan" src="assets/ryan-pfp.jpg" alt="" width="18" height="18" decoding="async"><span class="tick-k">TapeCode Floor:</span> <b id="tk-floor" class="tick-v">…</b></span>
       <span class="tick"><span class="tick-k" data-i18n="tick_gas">X Layer Gas:</span> <b id="tk-gas" class="tick-v">…</b></span>
     </div>
     <div class="controls">
@@ -141,6 +143,10 @@
           <tbody id="pf-rows"></tbody>
         </table>
       </div>
+      <div id="nft-gallery" class="nft-gallery" hidden>
+        <div class="nft-gallery-head"><img class="tk-logo tk-logo-ryan" src="assets/ryan-pfp.jpg" alt="" width="20" height="20" decoding="async"><span>TapeCode-Test1</span></div>
+        <div id="nft-gallery-items" class="nft-gallery-items"></div>
+      </div>
       <div class="links">
         <span class="muted small" data-i18n="links">Explorer links</span>
         <a id="lnk-bscscan" class="lpill" href="https://bscscan.com" target="_blank" rel="noopener noreferrer"><span data-i18n="link_bscscan">BscScan</span><svg class="ic"><use href="#i-ext"/></svg></a>
@@ -201,9 +207,9 @@
   </div>
 </footer>
 
-<script src="js/logic.js?v=20261228api"></script>
-<script src="js/i18n.js?v=20261228api"></script>
-<script src="js/app.js?v=20261228api"></script>
-<script src="js/wallet-tx.js?v=20261228api"></script>
+<script src="js/logic.js?v=20261228logos"></script>
+<script src="js/i18n.js?v=20261228logos"></script>
+<script src="js/app.js?v=20261228logos"></script>
+<script src="js/wallet-tx.js?v=20261228logos"></script>
 </body>
 </html>

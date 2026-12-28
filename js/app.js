@@ -262,7 +262,7 @@
   }
 
   /* ---------- ecosystem bar ---------- */
-  var TICK = { 'eco-bem': 'tk-bem', 'eco-tape': 'tk-tape', 'eco-okb': 'tk-okb', 'eco-gas': 'tk-gas' };
+  var TICK = { 'eco-bem': 'tk-bem', 'eco-tape': 'tk-tape', 'eco-okb': 'tk-okb', 'eco-gas': 'tk-gas', 'eco-floor': 'tk-floor' };
   function setTick(id, value, chg) {
     var tk = TICK[id]; if (!tk || !$(tk)) return;
     $(tk).textContent = value;
@@ -345,7 +345,7 @@
       if (state.prices.floor === null) setEcoFail('eco-floor'); else setEco('eco-floor', fmtNum(state.prices.floor, 4) + ' OKB');
     }));
 
-    jobs.push(bnbPrice().then(function (p) { if (typeof p === 'number' && Number.isFinite(p)) state.prices.bnb = p; }));
+    jobs.push(bnbPrice().then(function (p) { if (typeof p === 'number' && Number.isFinite(p)) { state.prices.bnb = p; var e = $('tk-bnb'); if (e && p > 0) e.textContent = fmtUsd(p); } }));
 
     jobs.push(rpcCall('xlayer', 'eth_gasPrice', []).then(function (r) {
       state.gasPriceWei = BigInt(r);
@@ -471,10 +471,17 @@
     svg.appendChild(u);
     return svg;
   }
+  var TOKEN_LOGO = { bem: 'assets/bem.jpg', tape: 'assets/tape.jpg', bnb: 'assets/bnb.png', okb: 'assets/okb.png', nft: 'assets/ryan-pfp.jpg' };
   function tokenIcon(key) {
     var el = document.createElement('span');
-    el.className = 'tok tok-' + key;
+    el.className = 'tok tok-' + key + (TOKEN_LOGO[key] ? ' tok-img' : '');
     el.setAttribute('aria-hidden', 'true');
+    if (TOKEN_LOGO[key]) {
+      var im = document.createElement('img');
+      im.src = TOKEN_LOGO[key]; im.alt = ''; im.width = 30; im.height = 30; im.decoding = 'async';
+      el.appendChild(im);
+      return el;
+    }
     if (key === 'bem') el.textContent = 'B';
     else if (key === 'tape') el.textContent = 'T';
     else if (key === 'bnb') el.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M12 3.2 14.6 5.8 12 8.4 9.4 5.8zM5.8 9.4 8.4 12 5.8 14.6 3.2 12zM18.2 9.4 20.8 12 18.2 14.6 15.6 12zM12 15.6 14.6 18.2 12 20.8 9.4 18.2zM12 9.3 14.7 12 12 14.7 9.3 12z"/></svg>';

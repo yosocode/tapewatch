@@ -351,13 +351,64 @@ function sortRows(rows) {
   });
 }
 
+/* ---------- TapeCode-Test1 artwork: tokenURI(tokenId) -> metadata JSON -> image ---------- */
+const nftMemo = new Map(); // tokenId -> image URL (per isolate)
+function decodeAbiString(hex) {
+  if (typeof hex !== 'string' || !hex.startsWith('0x') || hex.length < 2 + 128) return null;
+  const b = hex.slice(2);
+  const len = parseInt(b.slice(64, 128), 16);
+  if (!Number.isFinite(len) || len <= 0 || len > 2048) return null;
+  const data = b.slice(128, 128 + len * 2);
+  const bytes = [];
+  for (let i = 0; i < data.length; i += 2) bytes.push(parseInt(data.slice(i, i + 2), 16));
+  try { return new TextDecoder().decode(new Uint8Array(bytes)); } catch (e) { return null; }
+}
+async function nftImage(id) {
+  const key = String(id);
+  if (nftMemo.has(key)) return nftMemo.get(key);
+  const cache = caches.default;
+  const ck = new Request('https://tapewatch.darkhouse.online/api/nft-meta?id=' + key + '&v=1');
+  try {
+    const hit = await cache.match(ck);
+    if (hit) { const j = await hit.json(); if (j && j.image) { nftMemo.set(key, j.image); return j.image; } }
+  } catch (e) {}
+  const data = '0xc87b56dd' + BigInt(key).toString(16).padStart(64, '0');
+  const res = await rpc(XL_RPCS, { jsonrpc: '2.0', id: 1, method: 'eth_call', params: [{ to: NFT, data }, 'latest'] }, 2500);
+  const uri = decodeAbiString(res && res.result);
+  if (!uri || !/^https:\/\//.test(uri)) return null;
+  const meta = await fetchJson(uri, { headers: { 'user-agent': UA, accept: 'application/json' } }, 2500);
+  let image = meta && typeof meta.image === 'string' ? meta.image : null;
+  if (image && image.startsWith('ipfs://')) image = 'https://ipfs.io/ipfs/' + image.slice(7);
+  if (!image || !/^https:\/\//.test(image)) return null;
+  nftMemo.set(key, image);
+  try { await cache.put(ck, json({ ok: true, id: key, image }, 200, { 'Cache-Control': 'public, max-age=86400' })); } catch (e) {}
+  return image;
+}
+async function addNftImages(rows) {
+  const ids = [...new Set(rows.filter((r) => r.token === 'nft' && r.tokenId != null).map((r) => String(r.tokenId)))].slice(0, 12);
+  if (!ids.length) return;
+  const got = {};
+  await Promise.all(ids.map((id) => withTimeout(nftImage(id), 3500).then((img) => { if (img) got[id] = img; }, () => {})));
+  rows.forEach((r) => { if (r.token === 'nft' && r.tokenId != null) r.image = got[String(r.tokenId)] || null; });
+}
+async function apiNftMeta(url) {
+  const id = (url.searchParams.get('id') || '').trim();
+  if (!/^\d{1,20}$/.test(id)) return json({ ok: false, error: 'invalid id' }, 400, { 'Cache-Control': 'no-store' });
+  try {
+    const image = await withTimeout(nftImage(id), 5000);
+    return json({ ok: !!image, id, image: image || null }, image ? 200 : 404, { 'Cache-Control': image ? 'public, max-age=86400' : 'no-store' });
+  } catch (e) {
+    return json({ ok: false, id, image: null, error: String(e && e.message || e) }, 502, { 'Cache-Control': 'no-store' });
+  }
+}
+
 async function apiTx(request, url, ctx) {
   const t0 = Date.now();
   const raw = (url.searchParams.get('addr') || '').trim();
   if (!/^0x[0-9a-fA-F]{40}$/.test(raw)) return json({ ok: false, error: 'invalid address: expected 0x followed by 40 hex characters' }, 400, { 'Cache-Control': 'no-store' });
   const wallet = '0x' + raw.slice(2).toLowerCase();
   const cache = caches.default;
-  const cacheKey = new Request('https://tapewatch.darkhouse.online/api/tx?addr=' + wallet + '&v=2', { method: 'GET' });
+  const cacheKey = new Request('https://tapewatch.darkhouse.online/api/tx?addr=' + wallet + '&v=3', { method: 'GET' });
   const hit = await cache.match(cacheKey);
   if (hit) {
     const body = await hit.text();
@@ -378,6 +429,7 @@ async function apiTx(request, url, ctx) {
   const seen = new Set();
   rows = rows.filter((r) => { if (seen.has(r.id)) return false; seen.add(r.id); return true; });
   rows = sortRows(rows);
+  await addNftImages(rows);
   const sources = {
     bem: bem.ok ? bem.v.source : 'error',
     tape: tape.ok ? tape.v.source : 'error',
@@ -429,6 +481,7 @@ export default {
       if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: Object.assign({}, CORS, { 'Access-Control-Max-Age': '86400' }) });
       if (request.method !== 'GET' && request.method !== 'HEAD') return json({ ok: false, error: 'method not allowed' }, 405);
       if (url.pathname === '/api/tx') return apiTx(request, url, ctx);
+      if (url.pathname === '/api/nft-meta') return apiNftMeta(url);
       if (url.pathname === '/api/health') return json({ ok: true, service: 'tapewatch-worker' });
       return json({ ok: false, error: 'not found' }, 404);
     }

@@ -431,7 +431,18 @@
     a.title = row.tx + ' · ' + (row.token === 'bem' ? 'BscScan' : 'OKLink');
     return a;
   }
-  function tokenBadge(key) { return el('span', 'tbadge tb-' + key, key === 'bem' ? '$BEM' : key === 'tape' ? '$TAPE' : 'NFT'); }
+  var LOGO = { bem: 'assets/bem.jpg', tape: 'assets/tape.jpg', nft: 'assets/ryan-pfp.jpg' };
+  function logoImg(key, cls) {
+    var im = document.createElement('img');
+    im.className = cls; im.src = LOGO[key] || LOGO.nft; im.alt = ''; im.width = 16; im.height = 16; im.decoding = 'async';
+    return im;
+  }
+  function tokenBadge(key) {
+    var b = el('span', 'tbadge tb-' + key);
+    b.appendChild(logoImg(key, 'badge-logo'));
+    b.appendChild(document.createTextNode(key === 'bem' ? '$BEM' : key === 'tape' ? '$TAPE' : 'NFT'));
+    return b;
+  }
 
   function renderTx() {
     var list = $('tx-list');
@@ -519,7 +530,12 @@
       b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
   }
-  function holdBadge(k, text) { return el('span', 'hbadge hb-' + k, text); }
+  function holdBadge(k, text) {
+    var b = el('span', 'hbadge hb-' + k);
+    b.appendChild(logoImg(k, 'badge-logo'));
+    b.appendChild(document.createTextNode(text));
+    return b;
+  }
 
   function renderStatus() {
     var s = $('act-updated');
