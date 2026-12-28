@@ -1,8 +1,12 @@
 /* TapeWatch Address page — Wallet Transactions for one wallet (BscScan address-page style).
-   Sources (public, CORS-enabled, no API key):
-   - $BEM Transfer logs on BSC via bsc-rpc.publicnode.com (up to 10,000 blocks per query, recent non-archive window ~9,900 blocks ≈ 75 min)
-   - $TAPE (ERC-20) and TapeCode-Test1 (ERC-721) Transfer logs on X Layer (max 100 blocks per eth_getLogs, scanned backwards in batches)
-   Each token is queried twice with indexed topics: topic1 = wallet (sent) and topic2 = wallet (received). */
+   Full history (public, CORS-enabled, no API key):
+   - Archive balanceOf(wallet) reads at historical blocks locate every block where the wallet's balance of a
+     token changed: coarse samples from the token's deployment block to the chain head, then k-ary refinement
+     of each changed interval down to the exact block.
+       $BEM on BSC: bsc.rpc.sentio.xyz (single-call fallback bsc-mainnet.gateway.tatum.io)
+       $TAPE + TapeCode-Test1 on X Layer: rpc.xlayer.tech (fallback xlayerrpc.okx.com)
+   - eth_getLogs on each narrowed block (sent / received) returns the actual Transfer logs.
+   - Recent eth_getLogs windows supplement the result (and are the fallback if the archive scan fails). */
 (function () {
   'use strict';
   var L = window.TWLogic;
@@ -12,21 +16,43 @@
 
   var T = L.TOKENS;
   var TRANSFER = L.TRANSFER_TOPIC;
-  var BSC_LOG_RPCS = ['https://bsc-rpc.publicnode.com', 'https://bsc-rpc.publicnode.com', 'https://bsc-rpc.publicnode.com'];
-  var XL_RPCS = ['https://xlayerrpc.okx.com', 'https://rpc.xlayer.tech'];
-  var BSC_SPAN = 9900;          // stay inside the public non-archive window
-  var XL_WINDOW = 100;
-  var XL_BATCH = 2;           // 2 windows x 4 topic queries = 8 calls per batch (X Layer caps batches at ~10)
-  var XL_WINDOWS = 10;          // 5 batches x 2 windows x 100 blocks ≈ 17 min on X Layer (~1 block/s), loads in seconds
+  var BSC_ARCHIVE = [
+    { url: 'https://bsc.rpc.sentio.xyz', batch: 5 },
+    { url: 'https://bsc.rpc.sentio.xyz', batch: 5 },
+    { url: 'https://bsc.rpc.sentio.xyz', batch: 5 }
+  ];
+  // bsc.rpc.sentio.xyz answers single eth_getLogs quickly but batched eth_getLogs hang, so log reads go one per request.
+  var BSC_LOGS = [
+    { url: 'https://bsc.rpc.sentio.xyz', batch: 1 },
+    { url: 'https://bsc.rpc.sentio.xyz', batch: 1 },
+    { url: 'https://bsc.rpc.sentio.xyz', batch: 1 },
+    { url: 'https://bsc-mainnet.gateway.tatum.io', batch: 1 }
+  ];
+  var XL_ARCHIVE = [
+    { url: 'https://rpc.xlayer.tech', batch: 10 },
+    { url: 'https://xlayerrpc.okx.com', batch: 10 },
+    { url: 'https://rpc.xlayer.tech', batch: 10 }
+  ];
+  var BSC_LOG_RPCS = ['https://bsc-rpc.publicnode.com', 'https://bsc.rpc.sentio.xyz'];
+  var BSC_RECENT_RPCS = ['https://bsc-rpc.publicnode.com', 'https://bsc-rpc.publicnode.com'];
+  var DEPLOY = { bem: 117234424, tape: 72585373, nft: 72863247 };
+  var STEP = { bem: 50000, tape: 50000, nft: 50000 };
+  var K = 4;
+  var NARROW = 99;        // stop refining once an interval spans <= 100 blocks (eth_getLogs limit on sentio / X Layer)
+  var MAX_INTERVALS = 12; // keep the most recent changed intervals per token so busy wallets still finish quickly
+  var BSC_SPAN = 9900;
+  var XL_RECENT = 100;
   var ROWS = 50;
+  var CACHE_TTL = 5 * 60 * 1000;
+  var CONCURRENCY = 3;
 
   var S = { wallet: null, lang: 'en', rows: [], filter: 'all', loading: false, done: false, error: false, seq: 0,
-    window: { bem: null, xl: null }, prices: {} };
+    window: { bem: null, xl: null }, src: { bem: null, xl: null }, prices: {} };
 
   function t(k) { var d = I18N[S.lang] || I18N.en; return d[k] !== undefined ? d[k] : (I18N.en[k] !== undefined ? I18N.en[k] : k); }
   function fetchJson(url, opts, timeout) {
     var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, timeout || 8000);
+    var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, timeout || 10000);
     opts = opts || {};
     if (ctrl) opts.signal = ctrl.signal;
     return fetch(url, opts).then(function (r) {
@@ -35,62 +61,195 @@
     }).finally(function () { clearTimeout(timer); });
   }
   function post(url, body) {
-    return fetchJson(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, 8000);
+    return fetchJson(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, 12000);
   }
   function hex(n) { return '0x' + n.toString(16); }
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
-  function bscLogs(filter) {
-    var i = 0;
-    function attempt() {
-      if (i >= BSC_LOG_RPCS.length) return Promise.reject(new Error('bsc logs failed'));
-      return post(BSC_LOG_RPCS[i++], { jsonrpc: '2.0', id: 1, method: 'eth_getLogs', params: [filter] }).then(function (j) {
-        if (!j || !Array.isArray(j.result)) throw new Error('bsc logs error');
-        return j.result;
-      }).catch(function () { return sleep(500).then(attempt); });
-    }
-    return attempt();
-  }
-  function xlBlock() {
-    var i = 0;
-    function attempt() {
-      if (i >= XL_RPCS.length) return Promise.reject(new Error('xlayer failed'));
-      return post(XL_RPCS[i++], { jsonrpc: '2.0', id: 1, method: 'eth_blockNumber', params: [] }).then(function (j) {
-        if (!j || !j.result) throw new Error('xlayer error');
-        return parseInt(j.result, 16);
-      }).catch(attempt);
-    }
-    return attempt();
-  }
-  /* Batch with retry of failed items (rate limit) one by one. Returns array aligned with calls; failures stay null. */
-  function xlBatch(calls) {
+  /* Run JSON-RPC calls in batches against archive endpoints with fallback. Resolves to results aligned with calls. */
+  /* Run JSON-RPC calls against archive endpoints with fallback. A small pool of workers serves the calls in
+     order; each request is a batch within the endpoint's limit. Items that come back with an error (e.g. a
+     per-item rate limit inside an HTTP 200 batch) are retried on their own, so one throttled item does not
+     discard the whole batch. Resolves to results aligned with calls. */
+  function archiveCalls(endpoints, calls) {
     if (!calls.length) return Promise.resolve([]);
-    var body = calls.map(function (c, k) { return { jsonrpc: '2.0', id: k, method: 'eth_getLogs', params: [c] }; });
-    var i = 0;
-    function attempt() {
-      if (i >= XL_RPCS.length) return Promise.resolve(null);
-      return post(XL_RPCS[i++], body).then(function (res) {
-        if (!Array.isArray(res)) throw new Error('batch unsupported');
-        var out = calls.map(function () { return null; });
-        res.forEach(function (r) { if (r && typeof r.id === 'number' && !r.error && Array.isArray(r.result)) out[r.id] = r.result; });
-        return out;
-      }).catch(attempt);
+    var out = new Array(calls.length);
+    var pending = calls.map(function (_, i) { return i; });
+    var failed = 0;
+    function sendBatch(ep, idxs) {
+      var body = idxs.length === 1
+        ? { jsonrpc: '2.0', id: 0, method: calls[idxs[0]].method, params: calls[idxs[0]].params }
+        : idxs.map(function (ci, k) { return { jsonrpc: '2.0', id: k, method: calls[ci].method, params: calls[ci].params }; });
+      return post(ep.url, body).then(function (res) {
+        var arr = Array.isArray(res) ? res : [res];
+        var missing = [];
+        var got = {};
+        arr.forEach(function (r) {
+          if (r && typeof r.id === 'number' && !r.error && r.result !== undefined && r.result !== null) got[r.id] = r.result;
+        });
+        idxs.forEach(function (ci, k) { if (got[k] !== undefined) out[ci] = got[k]; else missing.push(ci); });
+        return missing;
+      }, function () { return idxs.slice(); });
     }
-    return attempt().then(function (out) {
-      if (!out) out = calls.map(function () { return null; });
-      var missing = [];
-      out.forEach(function (r, k) { if (r === null) missing.push(k); });
-      if (!missing.length) return out;
-      return sleep(400).then(function () {
-        return missing.reduce(function (p, k) {
-          return p.then(function () {
-            return post(XL_RPCS[0], { jsonrpc: '2.0', id: 1, method: 'eth_getLogs', params: [calls[k]] }).then(function (j) {
-              if (j && Array.isArray(j.result)) out[k] = j.result;
-            }, function () {}).then(function () { return sleep(150); });
+    function serveOne(ci, attempt) {
+      if (attempt >= endpoints.length * 3) { out[ci] = null; failed++; return Promise.resolve(); }
+      var ep = endpoints[attempt % endpoints.length];
+      return sendBatch(ep, [ci]).then(function (missing) {
+        if (!missing.length) return;
+        return sleep(Math.min(2000, 300 * (attempt + 1))).then(function () { return serveOne(ci, attempt + 1); });
+      });
+    }
+    function worker(attempt) {
+      if (!pending.length) return Promise.resolve();
+      var ep = endpoints[attempt % endpoints.length];
+      var idxs = pending.splice(0, ep.batch);
+      return sendBatch(ep, idxs).then(function (missing) {
+        var chain = Promise.resolve();
+        missing.forEach(function (ci) {
+          chain = chain.then(function () { return serveOne(ci, (attempt + 1) % endpoints.length); });
+        });
+        return chain.then(function () { return worker(0); });
+      });
+    }
+    var workers = [];
+    for (var w = 0; w < CONCURRENCY; w++) workers.push(worker(0));
+    return Promise.all(workers).then(function () {
+      for (var i = 0; i < calls.length; i++) if (out[i] === undefined) { out[i] = null; failed++; }
+      // A few failed reads are tolerated (their slots are null); fail only if most calls failed.
+      if (failed > calls.length / 2) throw new Error('archive rpc failed');
+      return out;
+    });
+  }
+
+  function blockNumber(endpoints) {
+    return archiveCalls(endpoints, [{ method: 'eth_blockNumber', params: [] }]).then(function (r) { if (!r[0]) throw new Error('no block number'); return parseInt(r[0], 16); });
+  }
+
+  function readBalances(endpoints, token, blocks) {
+    var data = L.balanceOfData(S.wallet);
+    return archiveCalls(endpoints, blocks.map(function (b) {
+      return { method: 'eth_call', params: [{ to: token, data: data }, hex(b)] };
+    })).then(function (res) {
+      return res.map(function (h) { return h === null ? null : L.hexQty(h); });
+    });
+  }
+
+  /* Coarse samples + k-ary refinement -> sorted list of blocks where the wallet balance of token changed. */
+  /* BSC coarse grid: 1,000,000-block steps before the recent window, 200,000-block steps in the last ~5M blocks. */
+  function bscGrid(from, to) {
+    var cut = Math.max(from, to - 5000000);
+    var pts = L.sampleBlocks(from, cut, 1000000);
+    L.sampleBlocks(cut, to, 200000).forEach(function (b) { if (pts.indexOf(b) === -1) pts.push(b); });
+    return pts;
+  }
+  function newestFirst(list) {
+    return list.slice().sort(function (x, y) { return y.b - x.b; }).slice(0, MAX_INTERVALS);
+  }
+  /* Coarse samples + k-ary refinement -> up to MAX_INTERVALS most recent intervals (a, b] with b - a <= 99
+     in which the wallet balance of token changed. */
+  function findChangeBlocks(endpoints, token, from, to, step) {
+    var pts = Array.isArray(step) ? step : L.sampleBlocks(from, to, step);
+    return readBalances(endpoints, token, pts).then(function (vals) {
+      var found = [];
+      if (vals[0] !== null && vals[0] !== 0n) found.push({ a: from, b: from }); // non-zero at the deployment block
+      var active = newestFirst(L.changedIntervals(pts, vals));
+      function round() {
+        if (!active.length) return found;
+        var meta = [], blocks = [];
+        active.forEach(function (iv) {
+          if (iv.b - iv.a <= NARROW) { found.push({ a: iv.a, b: iv.b }); return; }
+          var ps = L.splitPoints(iv.a, iv.b, K);
+          meta.push({ iv: iv, pts: ps, off: blocks.length });
+          blocks = blocks.concat(ps);
+        });
+        if (!meta.length) return found;
+        return readBalances(endpoints, token, blocks).then(function (vals2) {
+          var next = [];
+          meta.forEach(function (m) {
+            var r = L.refineInterval(m.iv, m.pts, vals2.slice(m.off, m.off + m.pts.length));
+            r.found.forEach(function (b) { found.push({ a: b - 1, b: b }); });
+            next = next.concat(r.next);
           });
-        }, Promise.resolve()).then(function () { return out; });
+          active = newestFirst(next);
+          return round();
+        });
+      }
+      return round().then(function (f) {
+        var seen = {};
+        var out = f.filter(function (iv) { var k = iv.a + ':' + iv.b; if (seen[k]) return false; seen[k] = 1; return true; });
+        return newestFirst(out);
       });
     });
+  }
+
+  function historyLogs(endpoints, token, intervals) {
+    var wt = L.addressTopic(S.wallet);
+    var calls = [];
+    intervals.forEach(function (iv) {
+      var lo = iv.a === iv.b ? iv.a : iv.a + 1; // change happened after block a
+      calls.push({ method: 'eth_getLogs', params: [{ address: token, fromBlock: hex(lo), toBlock: hex(iv.b), topics: [TRANSFER, wt] }] });
+      calls.push({ method: 'eth_getLogs', params: [{ address: token, fromBlock: hex(lo), toBlock: hex(iv.b), topics: [TRANSFER, null, wt] }] });
+    });
+    return archiveCalls(endpoints, calls).then(function (res) {
+      var logs = [];
+      res.forEach(function (r) { if (Array.isArray(r)) logs = logs.concat(r); });
+      var need = {};
+      logs.forEach(function (l) { if (!l.blockTimestamp) need[parseInt(l.blockNumber, 16)] = 1; });
+      var bl = Object.keys(need).map(Number);
+      if (!bl.length) return logs;
+      return archiveCalls(endpoints, bl.map(function (b) { return { method: 'eth_getBlockByNumber', params: [hex(b), false] }; })).then(function (bs) {
+        var ts = {};
+        bl.forEach(function (b, i) { if (bs[i] && bs[i].timestamp) ts[b] = bs[i].timestamp; });
+        logs.forEach(function (l) { if (!l.blockTimestamp) l.blockTimestamp = ts[parseInt(l.blockNumber, 16)]; });
+        return logs;
+      }, function () { return logs; });
+    });
+  }
+
+  function fullHistory(endpoints, key, dec, latest) {
+    var token = key === 'bem' ? T.BEM.address : key === 'tape' ? T.TAPE.address : T.NFT.address;
+    var from = Math.min(DEPLOY[key], latest);
+    return findChangeBlocks(endpoints, token, from, latest, key === 'bem' ? bscGrid(from, latest) : STEP[key]).then(function (blocks) {
+      if (!blocks.length) return [];
+      return historyLogs(key === 'bem' ? BSC_LOGS : endpoints, token, blocks).then(function (logs) { return rowsFrom(logs, key, dec); });
+    });
+  }
+
+  /* ---------- recent-window logs (supplement / fallback) ---------- */
+  function logsVia(urls, filter) {
+    var i = 0;
+    function attempt() {
+      if (i >= urls.length) return Promise.reject(new Error('logs failed'));
+      return post(urls[i++], { jsonrpc: '2.0', id: 1, method: 'eth_getLogs', params: [filter] }).then(function (j) {
+        if (!j || !Array.isArray(j.result)) throw new Error('logs error');
+        return j.result;
+      }).catch(function () { return sleep(400).then(attempt); });
+    }
+    return attempt();
+  }
+  function recentBem(latest) {
+    var from = Math.max(0, latest - BSC_SPAN);
+    var wt = L.addressTopic(S.wallet);
+    return Promise.all([
+      logsVia(BSC_RECENT_RPCS, { address: T.BEM.address, fromBlock: hex(from), toBlock: hex(latest), topics: [TRANSFER, wt] }).catch(function () { return null; }),
+      logsVia(BSC_RECENT_RPCS, { address: T.BEM.address, fromBlock: hex(from), toBlock: hex(latest), topics: [TRANSFER, null, wt] }).catch(function () { return null; })
+    ]).then(function (r) {
+      if (r[0] === null && r[1] === null) return { ok: false, rows: [], blocks: latest - from };
+      return { ok: true, rows: rowsFrom(r[0], 'bem', 8).concat(rowsFrom(r[1], 'bem', 8)), blocks: latest - from };
+    });
+  }
+  function recentXLayer(latest) {
+    var wt = L.addressTopic(S.wallet);
+    var lo = Math.max(0, latest - XL_RECENT + 1);
+    var calls = [];
+    [[T.TAPE.address, [TRANSFER, wt]], [T.TAPE.address, [TRANSFER, null, wt]], [T.NFT.address, [TRANSFER, wt]], [T.NFT.address, [TRANSFER, null, wt]]].forEach(function (q) {
+      calls.push({ method: 'eth_getLogs', params: [{ address: q[0], fromBlock: hex(lo), toBlock: hex(latest), topics: q[1] }] });
+    });
+    return archiveCalls(XL_ARCHIVE, calls).then(function (res) {
+      var rows = [];
+      res.forEach(function (r, k) { rows = rows.concat(rowsFrom(r, k < 2 ? 'tape' : 'nft', k < 2 ? 8 : 0)); });
+      return { ok: true, rows: rows, blocks: latest - lo };
+    }, function () { return { ok: false, rows: [], blocks: latest - lo }; });
   }
 
   function rowsFrom(logs, key, dec) {
@@ -99,81 +258,67 @@
     return out;
   }
   function addRows(rows) {
-    var seen = {};
-    S.rows.forEach(function (r) { seen[r.id] = 1; });
-    rows.forEach(function (r) { if (!seen[r.id]) { seen[r.id] = 1; S.rows.push(r); } });
-    S.rows = L.sortWalletTx(S.rows);
+    S.rows = L.mergeWalletTx(S.rows, rows);
   }
 
-  function loadBem(seq) {
-    return post(BSC_LOG_RPCS[0], { jsonrpc: '2.0', id: 1, method: 'eth_blockNumber', params: [] }).then(function (j) {
-      var latest = parseInt(j.result, 16);
-      var from = Math.max(0, latest - BSC_SPAN);
-      var wt = L.addressTopic(S.wallet);
-      var base = { address: T.BEM.address, fromBlock: hex(from), toBlock: hex(latest) };
-      return Promise.all([
-        bscLogs({ address: base.address, fromBlock: base.fromBlock, toBlock: base.toBlock, topics: [TRANSFER, wt] }).catch(function () { return null; }),
-        bscLogs({ address: base.address, fromBlock: base.fromBlock, toBlock: base.toBlock, topics: [TRANSFER, null, wt] }).catch(function () { return null; })
-      ]).then(function (r) {
+  /* ---------- cache ---------- */
+  function cacheKey(w) { return 'tapewatch-wtx:' + w; }
+  function readCache(w) {
+    try {
+      var c = JSON.parse(localStorage.getItem(cacheKey(w)) || 'null');
+      if (c && Array.isArray(c.rows) && Date.now() - c.at < CACHE_TTL) return c;
+    } catch (e) {}
+    return null;
+  }
+  function writeCache() {
+    if (S.src.bem !== 'full' && S.src.xl !== 'full') return;
+    try { localStorage.setItem(cacheKey(S.wallet), JSON.stringify({ at: Date.now(), rows: S.rows, src: S.src })); } catch (e) {}
+  }
+
+  function loadChain(seq, which) {
+    var endpoints = which === 'bsc' ? BSC_ARCHIVE : XL_ARCHIVE;
+    return blockNumber(endpoints).then(function (latest) {
+      var jobs = which === 'bsc' ? [fullHistory(endpoints, 'bem', 8, latest)] : [fullHistory(endpoints, 'tape', 8, latest), fullHistory(endpoints, 'nft', 0, latest)];
+      var full = Promise.all(jobs.map(function (p) { return p.then(function (rows) { return { ok: true, rows: rows }; }, function () { return { ok: false, rows: [] }; }); }));
+      var recent = which === 'bsc' ? recentBem(latest).catch(function () { return { ok: false, rows: [], blocks: BSC_SPAN }; }) : recentXLayer(latest);
+      return Promise.all([full, recent]).then(function (r) {
         if (seq !== S.seq) return;
-        if (r[0] === null && r[1] === null) { S.errBem = true; return; }
-        S.errBem = false;
-        S.window.bem = { blocks: latest - from, from: from, to: latest };
-        addRows(rowsFrom(r[0], 'bem', 8).concat(rowsFrom(r[1], 'bem', 8)));
+        var parts = r[0], rec = r[1];
+        var fullOk = parts.every(function (p) { return p.ok; });
+        var rows = [];
+        parts.forEach(function (p) { rows = rows.concat(p.rows); });
+        if (rec.ok) rows = rows.concat(rec.rows);
+        addRows(rows);
+        var keys = which === 'bsc' ? ['bem'] : ['xl'];
+        keys.forEach(function (k) { S.src[k] = fullOk ? 'full' : (rec.ok ? 'recent' : null); });
+        if (which === 'bsc') { S.errBem = !fullOk && !rec.ok; S.window.bem = { blocks: rec.blocks }; }
+        else { S.errXl = !fullOk && !rec.ok; S.window.xl = { blocks: rec.blocks }; }
         render();
       });
-    }).catch(function () { if (seq === S.seq) S.errBem = true; });
+    }).catch(function () {
+      if (seq !== S.seq) return;
+      if (which === 'bsc') { S.errBem = S.src.bem !== 'full'; if (S.src.bem !== 'full') S.src.bem = null; }
+      else { S.errXl = S.src.xl !== 'full'; if (S.src.xl !== 'full') S.src.xl = null; }
+    });
   }
 
-  function loadXLayer(seq) {
-    return xlBlock().then(function (latest) {
-      var wt = L.addressTopic(S.wallet);
-      var hi = latest, windows = 0, failed = 0, got = 0;
-      var batches = [], oldest = latest;
-      // Build at most XL_WINDOWS / XL_BATCH batches (5) and run them in parallel so the scan finishes in seconds.
-      while (windows < XL_WINDOWS && hi >= 1) {
-        var calls = [];
-        for (var i = 0; i < XL_BATCH && windows < XL_WINDOWS && hi >= 1; i++, windows++) {
-          var lo = Math.max(0, hi - XL_WINDOW + 1);
-          [[T.TAPE.address, [TRANSFER, wt]], [T.TAPE.address, [TRANSFER, null, wt]], [T.NFT.address, [TRANSFER, wt]], [T.NFT.address, [TRANSFER, null, wt]]].forEach(function (q) {
-            calls.push({ address: q[0], fromBlock: hex(lo), toBlock: hex(hi), topics: q[1] });
-          });
-          hi = lo - 1;
-          oldest = lo;
-        }
-        batches.push(calls);
-      }
-      S.window.xl = { blocks: latest - oldest, from: oldest, to: latest };
-      // Sequential batches: parallel bursts of 8-call batches get HTTP 429 from the public X Layer RPCs.
-      return batches.reduce(function (chain, calls) {
-        return chain.then(function () { return seq !== S.seq ? null : xlBatch(calls); }).then(function (res) {
-          if (!res) return;
-          if (seq !== S.seq) return;
-          var rows = [];
-          res.forEach(function (r, k) {
-            if (!Array.isArray(r)) { failed++; return; }
-            got++;
-            var kind = k % 4;
-            rows = rows.concat(rowsFrom(r, kind < 2 ? 'tape' : 'nft', kind < 2 ? 8 : 0));
-          });
-          addRows(rows);
-          render();
-        });
-      }, Promise.resolve()).then(function () { if (seq === S.seq) S.errXl = got === 0 && failed > 0; });
-    }).catch(function () { if (seq === S.seq) S.errXl = true; });
-  }
-
-  function load() {
+  function load(force) {
     if (!S.wallet) return Promise.resolve();
     var seq = ++S.seq;
-    S.rows = []; S.loading = true; S.done = false; S.error = false; S.errBem = false; S.errXl = false;
+    var cached = force ? null : readCache(S.wallet);
+    S.rows = cached ? cached.rows.slice() : [];
+    S.src = cached ? { bem: cached.src.bem, xl: cached.src.xl } : { bem: null, xl: null };
+    S.loading = true; S.done = false; S.error = false; S.errBem = false; S.errXl = false;
     S.window = { bem: null, xl: null };
+    S.fromCache = !!cached;
     setBusy(true);
     render();
-    return Promise.all([loadBem(seq), loadXLayer(seq)]).then(function () {
+    return Promise.all([loadChain(seq, 'bsc'), loadChain(seq, 'xl')]).then(function () {
       if (seq !== S.seq) return;
       S.loading = false; S.done = true;
       S.error = !!(S.errBem && S.errXl);
+      if (S.error && cached) { S.rows = cached.rows.slice(); S.src = cached.src; }
+      writeCache();
       setBusy(false);
       render();
       document.documentElement.setAttribute('data-wtx-loaded', '1');
@@ -289,14 +434,23 @@
     var w = $('wtx-window');
     if (w) {
       var parts = [];
-      if (S.window.bem) parts.push('$BEM: ' + t('wtx_last') + ' ' + S.window.bem.blocks.toLocaleString('en-US') + ' ' + t('wtx_blocks') + ' (~' + Math.round(S.window.bem.blocks * 0.45 / 60) + ' ' + t('wtx_min') + ')');
-      if (S.window.xl) parts.push('$TAPE / NFT: ' + t('wtx_last') + ' ' + S.window.xl.blocks.toLocaleString('en-US') + ' ' + t('wtx_blocks') + ' (~' + Math.max(1, Math.round(S.window.xl.blocks / 60)) + ' ' + t('wtx_min') + ')');
-      var txt = parts.length ? t('wtx_window') + ' ' + parts.join(' · ') + '.' : '';
-      if (S.loading && S.rows.length) txt = t('wtx_scanning') + ' ' + txt;
+      function part(label, key, win, mins) {
+        if (S.src[key] === 'full') return label + ': ' + t('wtx_full_history');
+        if (S.src[key] === 'recent' && win) return label + ': ' + t('wtx_last') + ' ' + win.blocks.toLocaleString('en-US') + ' ' + t('wtx_blocks') + ' (~' + mins + ' ' + t('wtx_min') + ')';
+        return null;
+      }
+      var pb = part('$BEM', 'bem', S.window.bem, S.window.bem ? Math.round(S.window.bem.blocks * 0.45 / 60) : 0);
+      var px = part('$TAPE / NFT', 'xl', S.window.xl, S.window.xl ? Math.max(1, Math.round(S.window.xl.blocks / 60)) : 0);
+      if (pb) parts.push(pb);
+      if (px) parts.push(px);
+      var txt = parts.join(' · ');
+      if (txt && (S.src.bem === 'recent' || S.src.xl === 'recent')) txt = t('wtx_window') + ' ' + txt;
+      if (txt) txt += '.';
+      if (S.loading) txt = t('wtx_scanning') + (txt ? ' ' + txt : '');
       if (rows.length > ROWS) txt = t('wtx_showing').replace('{n}', String(ROWS)).replace('{m}', String(rows.length)) + ' ' + txt;
       if (S.errBem && !S.loading) txt += ' ' + t('wtx_bem_failed');
       if (S.errXl && !S.loading) txt += ' ' + t('wtx_xl_failed');
-      w.textContent = txt;
+      w.textContent = txt.trim();
     }
     if (S.wallet) {
       $('wtx-bsc').href = 'https://bscscan.com/tokentxns?a=' + S.wallet;
@@ -323,7 +477,7 @@
     document.querySelectorAll('[data-wf]').forEach(function (b) {
       b.addEventListener('click', function () { S.filter = b.getAttribute('data-wf'); render(); });
     });
-    $('wtx-refresh').addEventListener('click', function () { load(); });
+    $('wtx-refresh').addEventListener('click', function () { load(true); });
     if (!S.wallet) { $('wallet-tx').hidden = true; return; }
     render();
     load();

@@ -465,8 +465,10 @@
       block: log.blockNumber ? parseInt(log.blockNumber, 16) : null, logIndex: li
     };
   }
+  /* Newest first. Rows from BSC and X Layer have unrelated block numbers, so order by time when both rows have one. */
   function sortWalletTx(rows) {
     return (rows || []).slice().sort(function (a, b) {
+      if (a.time && b.time && a.time !== b.time) return b.time - a.time;
       return (b.block || 0) - (a.block || 0) || (b.logIndex || 0) - (a.logIndex || 0) || (b.time || 0) - (a.time || 0);
     });
   }
@@ -480,11 +482,76 @@
     if (!a) return null;
     return 'address.html?addr=' + a + (lang === 'zh' ? '&lang=zh' : '');
   }
+
+  /* ---------- archive balance-change search (full wallet history) ---------- */
+  var BALANCE_OF_SELECTOR = '70a08231';
+  /* eth_call data for balanceOf(wallet) — works for ERC-20 and ERC-721. */
+  function balanceOfData(wallet) {
+    var a = normalizeAddress(wallet);
+    return a ? '0x' + BALANCE_OF_SELECTOR + pad64(a) : null;
+  }
+  function hexQty(h) {
+    if (typeof h !== 'string' || !/^0x[0-9a-fA-F]*$/.test(h)) return null;
+    return h === '0x' ? 0n : BigInt(h);
+  }
+  /* Evenly spaced sample blocks from "from" to "to" (both included). */
+  function sampleBlocks(from, to, step) {
+    var out = [];
+    if (!(to >= from) || !(step >= 1)) return out;
+    for (var b = from; b < to; b += step) out.push(b);
+    out.push(to);
+    return out;
+  }
+  /* Intervals (a, b] between consecutive samples whose balances differ. */
+  function changedIntervals(points, values) {
+    var out = [];
+    for (var i = 0; i + 1 < points.length; i++) {
+      if (values[i] === null || values[i + 1] === null || values[i] === undefined || values[i + 1] === undefined) continue;
+      if (values[i] !== values[i + 1]) out.push({ a: points[i], va: values[i], b: points[i + 1], vb: values[i + 1] });
+    }
+    return out;
+  }
+  /* Interior split points dividing (a, b] into k parts (k-ary search). */
+  function splitPoints(a, b, k) {
+    var out = [];
+    if (b - a <= 1) return out;
+    if (b - a < k) { out.push(a + Math.floor((b - a) / 2)); return out; } // short interval: bisect
+    for (var i = 1; i < k; i++) {
+      var p = a + Math.floor((b - a) * i / k);
+      if (p > a && p < b && out.indexOf(p) === -1) out.push(p);
+    }
+    return out;
+  }
+  /* Given interval {a, va, b, vb} and balances at its interior points, return sub-intervals that still
+     contain a change, plus exact change blocks (intervals narrowed to one block). */
+  function refineInterval(iv, pts, vals) {
+    var ps = [iv.a].concat(pts, [iv.b]);
+    var vs = [iv.va].concat(vals, [iv.vb]);
+    var next = [], found = [];
+    for (var i = 0; i + 1 < ps.length; i++) {
+      if (vs[i] === null || vs[i + 1] === null || vs[i] === vs[i + 1]) continue;
+      if (ps[i + 1] - ps[i] <= 1) found.push(ps[i + 1]);
+      else next.push({ a: ps[i], va: vs[i], b: ps[i + 1], vb: vs[i + 1] });
+    }
+    return { next: next, found: found };
+  }
+  /* Merge transfer rows, dropping duplicates (same id). */
+  function mergeWalletTx(a, b) {
+    var seen = {}, out = [];
+    (a || []).concat(b || []).forEach(function (r) {
+      if (!r || !r.id || seen[r.id]) return;
+      seen[r.id] = 1;
+      out.push(r);
+    });
+    return sortWalletTx(out);
+  }
   return {
     ZERO_ADDR: ZERO_ADDR, DEAD_ADDR: DEAD_ADDR, TRANSFER_TOPIC: TRANSFER_TOPIC,
     TAPELIQUID_SWAP: TAPELIQUID_SWAP, tapeQuoteCallData: tapeQuoteCallData, parseTapeQuote: parseTapeQuote, tapeSwapOkbPrice: tapeSwapOkbPrice,
     topicAddress: topicAddress, addressTopic: addressTopic, transferDirection: transferDirection, walletTransferRow: walletTransferRow,
-    sortWalletTx: sortWalletTx, filterWalletTx: filterWalletTx, addressPageUrl: addressPageUrl,
+    sortWalletTx: sortWalletTx, filterWalletTx: filterWalletTx, mergeWalletTx: mergeWalletTx,
+    balanceOfData: balanceOfData, hexQty: hexQty, sampleBlocks: sampleBlocks, changedIntervals: changedIntervals,
+    splitPoints: splitPoints, refineInterval: refineInterval, addressPageUrl: addressPageUrl,
     parseDexScreener: parseDexScreener, parseGeckoToken: parseGeckoToken, isKnownNonWallet: isKnownNonWallet, isVerifiedEoa: isVerifiedEoa, KNOWN_NON_WALLETS: KNOWN_NON_WALLETS,
     normalizeTrade: normalizeTrade, normalizeTransferLog: normalizeTransferLog,
     mergeActivity: mergeActivity, filterActivity: filterActivity, relativeTime: relativeTime,

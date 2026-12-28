@@ -63,10 +63,10 @@
       wtx_title: 'Wallet Transactions', wtx_dir: 'In/Out', wtx_from: 'From', wtx_to: 'To', wtx_amount: 'Amount', wtx_age: 'Age', wtx_tx: 'Txn hash',
       dir_in: 'IN', dir_out: 'OUT', dir_self: 'SELF',
       wtx_window: 'Scanned', wtx_last: 'last', wtx_blocks: 'blocks', wtx_min: 'min',
-      wtx_scanning: 'Scanning recent blocks…', wtx_showing: 'Showing the latest {n} of {m} transfers.',
-      wtx_none: 'No $BEM, $TAPE or TapeCode-Test1 transfers for this wallet in the scanned window.',
+      wtx_scanning: 'Loading transfer history…', wtx_showing: 'Showing the latest {n} of {m} transfers.',
+      wtx_none: 'No $BEM, $TAPE or TapeCode-Test1 transfers found for this wallet.',
       wtx_bem_failed: '$BEM transfers could not be read right now.', wtx_xl_failed: '$TAPE / NFT transfers could not be read right now.',
-      wtx_full: 'Full history:'
+      wtx_full: 'Full history:', wtx_full_history: 'full history (archive scan)',
     },
     zh: {
       title: 'TapeWatch — TapeOut 资产追踪与 TapeGit 推送 Gas 估算',
@@ -130,10 +130,10 @@
       wtx_title: '钱包交易', wtx_dir: '转入/转出', wtx_from: '发送方', wtx_to: '接收方', wtx_amount: '数量', wtx_age: '时间', wtx_tx: '交易哈希',
       dir_in: '转入', dir_out: '转出', dir_self: '自转',
       wtx_window: '已扫描', wtx_last: '最近', wtx_blocks: '个区块', wtx_min: '分钟',
-      wtx_scanning: '正在扫描最近的区块…', wtx_showing: '显示最新 {n} 笔，共 {m} 笔转账。',
-      wtx_none: '在已扫描的区块范围内，该钱包没有 $BEM、$TAPE 或 TapeCode-Test1 转账。',
+      wtx_scanning: '正在加载转账历史…', wtx_showing: '显示最新 {n} 笔，共 {m} 笔转账。',
+      wtx_none: '未找到该钱包的 $BEM、$TAPE 或 TapeCode-Test1 转账。',
       wtx_bem_failed: '暂时无法读取 $BEM 转账。', wtx_xl_failed: '暂时无法读取 $TAPE / NFT 转账。',
-      wtx_full: '完整历史：'
+      wtx_full: '完整历史：', wtx_full_history: '完整历史（归档扫描）',
     }
   };
 })(typeof self !== 'undefined' ? self : this);

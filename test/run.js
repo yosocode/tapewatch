@@ -370,5 +370,46 @@ test('tapeSwapOkbPrice ignores non-OKB quotes and short data', () => {
   eq(L.tapeSwapOkbPrice({ data: '0x1234' }), null); eq(L.tapeSwapOkbPrice(null), null);
 });
 
+
+console.log('Archive balance-change search helpers (Address page full history)');
+test('balanceOfData encodes balanceOf(wallet)', () => eq(L.balanceOfData('0xce379e44fed631de1d973204441005b102085050'), '0x70a08231000000000000000000000000ce379e44fed631de1d973204441005b102085050'));
+test('balanceOfData rejects invalid address', () => eq(L.balanceOfData('nope'), null));
+test('hexQty parses balances, 0x as zero, junk as null', () => { eq(L.hexQty('0x4c4b40'), 5000000n); eq(L.hexQty('0x'), 0n); eq(L.hexQty(null), null); eq(L.hexQty('0xzz'), null); });
+test('sampleBlocks includes both ends', () => eq(L.sampleBlocks(100, 1000, 400), [100, 500, 900, 1000]));
+test('sampleBlocks single point when from == to', () => eq(L.sampleBlocks(5, 5, 10), [5]));
+test('changedIntervals finds samples whose balance changed, skips null reads', () => {
+  const iv = L.changedIntervals([0, 10, 20, 30], [0n, 0n, 5n, null]);
+  eq(iv.map(x => [x.a, String(x.va), x.b, String(x.vb)]), [[10, '0', 20, '5']]);
+});
+test('changedIntervals detects a drop back to zero (OUT)', () => eq(L.changedIntervals([0, 10], [7n, 0n]).length, 1));
+test('splitPoints k-ary interior points', () => eq(L.splitPoints(0, 100, 4), [25, 50, 75]));
+test('splitPoints short interval bisects instead of returning nothing', () => { eq(L.splitPoints(10, 13, 10), [11]); eq(L.splitPoints(10, 12, 10), [11]); });
+test('splitPoints empty for one-block interval', () => eq(L.splitPoints(10, 11, 10), []));
+test('refineInterval narrows to the exact change block', () => {
+  const r = L.refineInterval({ a: 10, va: 0n, b: 12, vb: 5n }, [11], [0n]);
+  eq(r.found, [12]); eq(r.next, []);
+});
+test('refineInterval keeps sub-intervals that still contain changes', () => {
+  const r = L.refineInterval({ a: 0, va: 0n, b: 100, vb: 3n }, [25, 50, 75], [0n, 3n, 3n]);
+  eq(r.next.map(x => [x.a, String(x.va), x.b, String(x.vb)]), [[25, '0', 50, '3']]); eq(r.found, []);
+});
+test('refineInterval finds two changes inside one interval', () => {
+  const r = L.refineInterval({ a: 0, va: 0n, b: 100, vb: 1n }, [25, 50, 75], [2n, 2n, 4n]);
+  eq(r.next.map(x => x.a + '-' + x.b), ['0-25', '50-75', '75-100']);
+});
+test('refineInterval skips failed (null) reads', () => {
+  const r = L.refineInterval({ a: 0, va: 0n, b: 100, vb: 3n }, [50], [null]);
+  eq(r.next, []); eq(r.found, []);
+});
+test('mergeWalletTx dedupes by id and sorts newest first', () => {
+  const a = [{ id: 'x', block: 1, logIndex: 0, time: 100 }, { id: 'y', block: 2, logIndex: 0, time: 300 }];
+  const b = [{ id: 'y', block: 2, logIndex: 0, time: 300 }, { id: 'z', block: 9, logIndex: 1, time: 200 }];
+  eq(L.mergeWalletTx(a, b).map(r => r.id), ['y', 'z', 'x']);
+});
+test('sortWalletTx orders BSC and X Layer rows by time, not by block number', () => {
+  const rows = [{ id: 'xl', block: 79557976, time: 500 }, { id: 'bsc', block: 141550075, time: 400 }, { id: 'xl2', block: 78032684, time: 600 }];
+  eq(L.sortWalletTx(rows).map(r => r.id), ['xl2', 'xl', 'bsc']);
+});
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
