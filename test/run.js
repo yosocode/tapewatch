@@ -139,5 +139,171 @@ test('TapeGit helper chunkGas formula for a full chunk', () => {
 });
 test('pctChange', () => { near(L.pctChange(85.74, 84), 2.0714285, 1e-5); eq(L.pctChange(1, 0), null); });
 
+
+console.log('Activity: trade & transfer normalization');
+const BEM_A = L.TOKENS.BEM.address.toLowerCase();
+const TAPE_A = L.TOKENS.TAPE.address.toLowerCase();
+const USDT = '0x55d398326f99059ff775485246999027b3197955';
+const MAKER = '0xB9B0aE3C1b2D3E4F5061728394A5B6C7D8E91093';
+test('normalizeTrade: buy when tracked token is received', () => {
+  const r = L.normalizeTrade({ attributes: { tx_hash: '0xABC1', tx_from_address: MAKER, from_token_address: USDT, to_token_address: BEM_A, from_token_amount: '50', to_token_amount: '9.5', volume_in_usd: '50.1', block_timestamp: '2026-12-28T13:00:00Z', block_number: 100, kind: 'sell' } }, BEM_A, 'bem');
+  eq(r.side, 'buy'); near(r.amount, 9.5); near(r.usd, 50.1); eq(r.wallet, MAKER.toLowerCase()); eq(r.tx, '0xabc1'); eq(r.token, 'bem'); eq(r.src, 'trade');
+  eq(r.time, Date.parse('2026-12-28T13:00:00Z') / 1000);
+});
+test('normalizeTrade: sell when tracked token is sent', () => {
+  const r = L.normalizeTrade({ attributes: { tx_hash: '0xabc2', tx_from_address: MAKER, from_token_address: TAPE_A, to_token_address: USDT, from_token_amount: '150', to_token_amount: '24', volume_in_usd: '24.6', block_timestamp: '2026-12-28T13:00:00Z' } }, TAPE_A, 'tape');
+  eq(r.side, 'sell'); near(r.amount, 150); eq(r.token, 'tape');
+});
+test('normalizeTrade: unrelated pair / bad maker / missing hash -> null', () => {
+  eq(L.normalizeTrade({ attributes: { tx_hash: '0x1', tx_from_address: MAKER, from_token_address: USDT, to_token_address: '0x' + '1'.repeat(40), block_timestamp: '2026-12-28T13:00:00Z' } }, BEM_A, 'bem'), null);
+  eq(L.normalizeTrade({ attributes: { tx_hash: '0x1', tx_from_address: 'nope', from_token_address: USDT, to_token_address: BEM_A, block_timestamp: '2026-12-28T13:00:00Z' } }, BEM_A, 'bem'), null);
+  eq(L.normalizeTrade(null, BEM_A, 'bem'), null);
+});
+const topic = a => '0x' + '0'.repeat(24) + a.toLowerCase().replace(/^0x/, '');
+const A1 = '0x1111111111111111111111111111111111111111', A2 = '0x2222222222222222222222222222222222222222';
+test('normalizeTransferLog: ERC-20 transfer decodes from/to/amount (8 decimals)', () => {
+  const r = L.normalizeTransferLog({ topics: [L.TRANSFER_TOPIC, topic(A1), topic(A2)], data: '0x' + (265000000n).toString(16), transactionHash: '0xTX1', blockNumber: '0x10', logIndex: '0x2', blockTimestamp: '0x' + (1798455600).toString(16) }, 'bem', 8);
+  eq(r.side, 'transfer'); near(r.amount, 2.65); eq(r.from, A1); eq(r.to, A2); eq(r.wallet, A1); eq(r.block, 16); eq(r.time, 1798455600); eq(r.tx, '0xtx1');
+});
+test('normalizeTransferLog: mint and burn sides', () => {
+  const m = L.normalizeTransferLog({ topics: [L.TRANSFER_TOPIC, topic(L.ZERO_ADDR), topic(A2)], data: '0x' + (100000000n).toString(16), transactionHash: '0xtx2' }, 'bem', 8);
+  eq(m.side, 'mint'); eq(m.wallet, A2);
+  const b = L.normalizeTransferLog({ topics: [L.TRANSFER_TOPIC, topic(A1), topic(L.ZERO_ADDR)], data: '0x' + (100000000n).toString(16), transactionHash: '0xtx3' }, 'bem', 8);
+  eq(b.side, 'burn');
+});
+test('normalizeTransferLog: ERC-721 transfer (tokenId topic) counts 1', () => {
+  const r = L.normalizeTransferLog({ topics: [L.TRANSFER_TOPIC, topic(A1), topic(A2), '0x05'], data: '0x', transactionHash: '0xtx4' }, 'nft', 0);
+  eq(r.amount, 1); eq(r.time, null);
+});
+test('normalizeTransferLog: rejects non-transfer topics', () => {
+  eq(L.normalizeTransferLog({ topics: ['0xdead', topic(A1), topic(A2)], data: '0x0', transactionHash: '0x1' }, 'bem', 8), null);
+  eq(L.normalizeTransferLog(null, 'bem', 8), null);
+});
+
+console.log('Activity: merge, filter, relative time');
+const mk = (tx, token, time, src, extra) => Object.assign({ id: tx + ':' + token + ':' + src, tx, token, time, src, block: time }, extra || {});
+test('mergeActivity: newest first, transfer hidden when same tx shown as DEX trade', () => {
+  const trades = [mk('0xa', 'bem', 100, 'trade'), mk('0xb', 'tape', 300, 'trade')];
+  const logs = [mk('0xa', 'bem', 100, 'log'), mk('0xc', 'bem', 200, 'log')];
+  const m = L.mergeActivity(trades, logs);
+  eq(m.map(r => r.tx), ['0xb', '0xc', '0xa']);
+  eq(m[2].src, 'trade');
+});
+test('mergeActivity: same tx trade in two pools is summed', () => {
+  const m = L.mergeActivity([mk('0xa', 'bem', 100, 'trade', { amount: 2, usd: 10 }), mk('0xa', 'bem', 100, 'trade', { amount: 3, usd: 15 })], []);
+  eq(m.length, 1); near(m[0].amount, 5); near(m[0].usd, 25);
+});
+test('mergeActivity: limit', () => {
+  const m = L.mergeActivity([mk('0xa', 'bem', 1, 'trade'), mk('0xb', 'bem', 2, 'trade'), mk('0xc', 'bem', 3, 'trade')], [], 2);
+  eq(m.map(r => r.tx), ['0xc', '0xb']);
+});
+test('filterActivity by token / all', () => {
+  const rows = [mk('0xa', 'bem', 1, 'log'), mk('0xb', 'tape', 2, 'log'), mk('0xc', 'bem', 3, 'log')];
+  eq(L.filterActivity(rows, 'bem').length, 2); eq(L.filterActivity(rows, 'tape').length, 1);
+  eq(L.filterActivity(rows, 'all').length, 3); eq(L.filterActivity(rows).length, 3);
+});
+test('relativeTime units', () => {
+  eq(L.relativeTime(1000, 1002), { unit: 'now', n: 0 });
+  eq(L.relativeTime(1000, 1042), { unit: 's', n: 42 });
+  eq(L.relativeTime(1000, 1000 + 125), { unit: 'm', n: 2 });
+  eq(L.relativeTime(1000, 1000 + 7300), { unit: 'h', n: 2 });
+  eq(L.relativeTime(1000, 1000 + 90000), { unit: 'd', n: 1 });
+  eq(L.relativeTime(2000, 1000), { unit: 'now', n: 0 });
+  eq(L.relativeTime(null, 1000), null);
+});
+
+console.log('Activity: contract detection & non-wallet exclusion');
+test('isVerifiedEoa: only empty code is a verified wallet', () => {
+  eq(L.isVerifiedEoa('0x'), true); eq(L.isVerifiedEoa('0x0'), true);
+  eq(L.isVerifiedEoa('0x6080604052348015610010'), false);
+  eq(L.isVerifiedEoa('0xef010063c0c19a282a1b52b07dd5a65b58948a07dae32b'), false);
+  eq(L.isVerifiedEoa(null), false); eq(L.isVerifiedEoa(undefined), false);
+});
+test('isContractCode: bytecode and EIP-7702 designator are non-empty code', () => {
+  eq(L.isContractCode('0x'), false);
+  eq(L.isContractCode('0x6080604052348015610010'), true);
+});
+test('isKnownNonWallet: zero, dead, tokens, pools, routers', () => {
+  eq(L.isKnownNonWallet(L.ZERO_ADDR), true);
+  eq(L.isKnownNonWallet('0x000000000000000000000000000000000000dEaD'), true);
+  eq(L.isKnownNonWallet(L.TOKENS.BEM.address), true);
+  eq(L.isKnownNonWallet(L.TOKENS.TAPE.address), true);
+  eq(L.isKnownNonWallet(L.TOKENS.NFT.address), true);
+  eq(L.isKnownNonWallet('0x3098D7A051045000d68eC0360753A40C8cABEa31'), true);
+  eq(L.isKnownNonWallet('0x10ED43C718714eb63d5aA57B78B54704E256024E'), true);
+  eq(L.isKnownNonWallet('0x0000000000000000000000000000000000000001'), true);
+  eq(L.isKnownNonWallet('not-an-address'), true);
+});
+test('isKnownNonWallet: real wallets pass; extra pool list is honoured', () => {
+  eq(L.isKnownNonWallet('0x2231b998b8f0520cfafffcffd511bfb0f0e3e652'), false);
+  eq(L.isKnownNonWallet('0x8ba8ac84d3b99d9ec5753c37ac95b3511bd82809'), false);
+  eq(L.isKnownNonWallet('0x8ba8ac84d3b99d9ec5753c37ac95b3511bd82809', ['0x8BA8AC84D3B99D9EC5753C37AC95B3511BD82809']), true);
+});
+test('uniqueAddresses: lowercases, dedupes, drops zero/invalid', () => {
+  eq(L.uniqueAddresses(['0x2231B998B8F0520cfafffcffd511bfb0f0e3e652', '0x2231b998b8f0520cfafffcffd511bfb0f0e3e652', L.ZERO_ADDR, 'x', null]), ['0x2231b998b8f0520cfafffcffd511bfb0f0e3e652']);
+});
+
+console.log('Activity: wallet valuation & ranking');
+const W = [
+  { address: '0x8ba8ac84d3b99d9ec5753c37ac95b3511bd82809', bem: 39000, tape: 0, nft: 0, contract: false },
+  { address: '0x0a3570924483d24336abb44136ab7816854ad444', bem: 38.24, tape: 0, nft: 130, contract: false },
+  { address: '0x2231b998b8f0520cfafffcffd511bfb0f0e3e652', bem: 0, tape: 11170, nft: 0, contract: false },
+  { address: '0x3098d7a051045000d68ec0360753a40c8cabea31', bem: 11613, tape: 0, nft: 0, contract: true },
+  { address: L.ZERO_ADDR, bem: 5, tape: 5, nft: 5, contract: false }
+];
+const PR = { bem: 5.3, tape: 0.1646, nft: 0.766 * 85.8 };
+test('valueWallets: USD per asset, drops contracts and zero address', () => {
+  const v = L.valueWallets(W, PR);
+  eq(v.map(w => w.address), W.slice(0, 3).map(w => w.address));
+  near(v[0].usdBem, 39000 * 5.3, 1e-6); near(v[0].usd, 39000 * 5.3, 1e-6);
+  near(v[1].usdNft, 130 * 0.766 * 85.8, 1e-6);
+  near(v[1].usd, 38.24 * 5.3 + 130 * 0.766 * 85.8, 1e-6);
+  near(v[2].usdTape, 11170 * 0.1646, 1e-6);
+});
+test('rankWallets all: by total USD with prices', () => {
+  const r = L.rankWallets(L.valueWallets(W, PR), 'all', 10);
+  eq(r.map(w => w.address), [W[0].address, W[1].address, W[2].address]);
+  eq(r.map(w => w.rank), [1, 2, 3]);
+});
+test('rankWallets all: missing token prices would drop token value (why prices must be ready first)', () => {
+  const r = L.rankWallets(L.valueWallets(W, { bem: null, tape: null, nft: PR.nft }), 'all', 10);
+  eq(r[0].address, W[1].address);
+});
+test('rankWallets $BEM / $TAPE tabs keep only holders of that token, sorted by its USD', () => {
+  const v = L.valueWallets(W, PR);
+  eq(L.rankWallets(v, 'bem', 10).map(w => w.address), [W[0].address, W[1].address]);
+  eq(L.rankWallets(v, 'tape', 10).map(w => w.address), [W[2].address]);
+});
+test('rankWallets NFT tab sorts by NFT count', () => {
+  const v = L.valueWallets(W.concat([{ address: '0xbf42a600000000000000000000000000000000' + '01', bem: 0, tape: 0, nft: 65, contract: false }]), PR);
+  eq(L.rankWallets(v, 'nft', 10).map(w => w.nft), [130, 65]);
+});
+test('rankWallets respects limit', () => {
+  eq(L.rankWallets(L.valueWallets(W, PR), 'all', 2).length, 2);
+});
+
+console.log('Market data parsing (shared prices + pools)');
+test('parseDexScreener: price from most liquid base pair, pools sorted by volume', () => {
+  const j = { pairs: [
+    { pairAddress: '0x2f5ec19ab0583D3FCd9bcbcD9AB416d2858EeA38', baseToken: { address: L.TOKENS.BEM.address }, priceUsd: '5.28', volume: { h24: 79614 }, liquidity: { usd: 39845 }, priceChange: { h24: 7.46 } },
+    { pairAddress: '0x3098D7A051045000d68eC0360753A40C8cABEa31', baseToken: { address: L.TOKENS.BEM.address }, priceUsd: '5.33', volume: { h24: 116942 }, liquidity: { usd: 88086 }, priceChange: { h24: 9.3 } },
+    { pairAddress: '0x' + '9'.repeat(40), baseToken: { address: USDT }, priceUsd: '1', liquidity: { usd: 1e9 } }
+  ] };
+  const m = L.parseDexScreener(j, L.TOKENS.BEM.address);
+  near(m.price, 5.33); near(m.chg, 9.3);
+  eq(m.pools.map(p => p.address), ['0x3098d7a051045000d68ec0360753a40c8cabea31', '0x2f5ec19ab0583d3fcd9bcbcd9ab416d2858eea38']);
+});
+test('parseDexScreener: pairs null -> no price', () => {
+  const m = L.parseDexScreener({ pairs: null }, L.TOKENS.TAPE.address);
+  eq(m.price, null); eq(m.pools, []);
+});
+test('parseGeckoToken: price, top-pool 24h change and pools', () => {
+  const j = { data: { attributes: { price_usd: '0.1646' }, relationships: { top_pools: { data: [{ id: 'x-layer_0xe9' }] } } },
+    included: [{ id: 'x-layer_0xe9', type: 'pool', attributes: { address: '0xE9c15f3d6125aa6268f57e2623e98518667747295e89269ad3f348db7986ac40', volume_usd: { h24: '169.3' }, reserve_in_usd: '7796', price_change_percentage: { h24: '-1.99' } } }] };
+  const m = L.parseGeckoToken(j);
+  near(m.price, 0.1646); near(m.chg, -1.99);
+  eq(m.pools.length, 1); eq(m.pools[0].address, '0xe9c15f3d6125aa6268f57e2623e98518667747295e89269ad3f348db7986ac40');
+});
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

@@ -89,6 +89,75 @@
     return rpcCall(chain, 'eth_getBalance', [addr, 'latest']).then(function (r) { return BigInt(r); });
   }
 
+
+  /* ---------- shared market data (prices + DEX pools), one request per source ----------
+     GeckoTerminal's free API rate-limits bursts (429 without CORS headers shows as net::ERR_FAILED),
+     so every GeckoTerminal request goes through one spaced queue, token info (price + top pools) is
+     fetched once and shared with activity.js, and $BEM uses DexScreener first. */
+  var MARKET_KEY = 'tapewatch-market-v1';
+  var market = { bem: { price: null, chg: null, pools: [], src: null }, tape: { price: null, chg: null, pools: [], src: null }, settled: false };
+  var marketWaiters = [];
+  var geckoChain = Promise.resolve(), geckoLast = 0, geckoCoolUntil = 0;
+  var GECKO_GAP = 1200;
+  function geckoJson(url) {
+    var run = geckoChain.then(function () {
+      var now = Date.now();
+      if (now < geckoCoolUntil) throw new Error('gecko cooling down');
+      var wait = Math.max(0, geckoLast + GECKO_GAP - now);
+      return wait ? new Promise(function (res) { setTimeout(res, wait); }) : null;
+    }).then(function () {
+      geckoLast = Date.now();
+      return fetchJson(url, {}, 12000);
+    }).catch(function (e) {
+      // back off for a minute after a failure so refreshes don't keep hitting a rate limit
+      if (!/cooling/.test(e && e.message)) geckoCoolUntil = Date.now() + 60000;
+      throw e;
+    });
+    geckoChain = run.catch(function () {});
+    return run;
+  }
+  function geckoTokenMarket(network, token) {
+    return geckoJson('https://api.geckoterminal.com/api/v2/networks/' + network + '/tokens/' + token + '?include=top_pools').then(function (j) {
+      return L.parseGeckoToken(j);
+    });
+  }
+  function dexScreenerBem() {
+    return fetchJson('https://api.dexscreener.com/latest/dex/tokens/' + L.TOKENS.BEM.address, {}, 12000).then(function (j) {
+      var m = L.parseDexScreener(j, L.TOKENS.BEM.address);
+      if (m.price === null) throw new Error('no dexscreener price');
+      m.src = 'dexscreener';
+      return m;
+    });
+  }
+  function loadMarketCache() {
+    try {
+      var c = JSON.parse(lsGet(MARKET_KEY) || 'null');
+      if (!c) return;
+      ['bem', 'tape'].forEach(function (k) {
+        if (c[k] && Array.isArray(c[k].pools) && c[k].pools.length && !market[k].pools.length) market[k].pools = c[k].pools;
+      });
+    } catch (e) {}
+  }
+  function saveMarketCache() {
+    try { lsSet(MARKET_KEY, JSON.stringify({ bem: { pools: market.bem.pools }, tape: { pools: market.tape.pools }, at: Date.now() })); } catch (e) {}
+  }
+  function applyMarket(key, m) {
+    if (!m) return;
+    if (m.price !== null) { market[key].price = m.price; market[key].chg = m.chg; market[key].src = m.src || 'geckoterminal'; }
+    if (m.pools && m.pools.length) market[key].pools = m.pools;
+  }
+  function loadMarket() {
+    loadMarketCache();
+    var bem = dexScreenerBem().catch(function () { return geckoTokenMarket('bsc', L.TOKENS.BEM.address); }).catch(function () { return null; });
+    var tape = geckoTokenMarket('x-layer', L.TOKENS.TAPE.address).catch(function () { return null; });
+    return Promise.all([bem, tape]).then(function (r) {
+      applyMarket('bem', r[0]); applyMarket('tape', r[1]);
+      market.settled = true;
+      saveMarketCache();
+      marketWaiters.splice(0).forEach(function (fn) { fn(); });
+    });
+  }
+
   function geckoToken(network, token) {
     return fetchJson('https://api.geckoterminal.com/api/v2/networks/' + network + '/tokens/' + token + '?include=top_pools')
       .then(function (j) {
@@ -201,15 +270,16 @@
 
   function loadEcosystem() {
     var jobs = [];
-    jobs.push(geckoToken('bsc', L.TOKENS.BEM.address).then(function (r) {
-      state.prices.bem = r.price; state.prices.bemChg = r.chg;
-      if (r.price === null) setEcoFail('eco-bem'); else setEco('eco-bem', fmtUsd(r.price, true), r.chg);
-    }).catch(function () { if (state.prices.bem === null) setEcoFail('eco-bem'); else setEco('eco-bem', fmtUsd(state.prices.bem, true), state.prices.bemChg); }));
+    var marketP = loadMarket();
+    jobs.push(marketP.then(function () {
+      if (market.bem.price !== null) { state.prices.bem = market.bem.price; state.prices.bemChg = market.bem.chg; }
+      if (state.prices.bem === null) setEcoFail('eco-bem'); else setEco('eco-bem', fmtUsd(state.prices.bem, true), state.prices.bemChg);
+    }));
 
-    jobs.push(geckoToken('x-layer', L.TOKENS.TAPE.address).then(function (r) {
-      state.prices.tape = r.price; state.prices.tapeChg = r.chg;
-      if (r.price === null) setEcoFail('eco-tape'); else setEco('eco-tape', fmtUsd(r.price, true), r.chg);
-    }).catch(function () { if (state.prices.tape === null) setEcoFail('eco-tape'); else setEco('eco-tape', fmtUsd(state.prices.tape, true), state.prices.tapeChg); }));
+    jobs.push(marketP.then(function () {
+      if (market.tape.price !== null) { state.prices.tape = market.tape.price; state.prices.tapeChg = market.tape.chg; }
+      if (state.prices.tape === null) setEcoFail('eco-tape'); else setEco('eco-tape', fmtUsd(state.prices.tape, true), state.prices.tapeChg);
+    }));
 
     jobs.push(Promise.all([okbPrice().catch(function () { return null; }), okbChange()]).then(function (r) {
       if (Number.isFinite(r[0])) state.prices.okb = r[0];
@@ -240,6 +310,7 @@
       savePriceCache();
       renderPortfolio();
       renderGas();
+      if (window.TWActivity) window.TWActivity.setPrices(state.prices);
       document.documentElement.setAttribute('data-eco-loaded', '1');
     });
   }
@@ -564,6 +635,7 @@
     renderWatchButton();
     renderWatchlist();
     renderGas();
+    if (window.TWActivity) window.TWActivity.setLang(state.lang);
   }
 
   function applyTheme(pref) {
@@ -649,6 +721,19 @@
     loadEcosystem();
     setInterval(loadEcosystem, 60000);
   }
+
+  window.TWApp = { lookup: function (a) { lookup(a); } };
+  window.TWMarket = {
+    geckoJson: geckoJson,
+    pools: function (key) { return (market[key] && market[key].pools ? market[key].pools : []).slice(); },
+    prices: function () { return { bem: state.prices.bem, tape: state.prices.tape, okb: state.prices.okb, floor: state.prices.floor }; },
+    settled: function () { return market.settled; },
+    /* Resolves once the first price load finished (live or cached fallbacks applied). */
+    whenSettled: function () {
+      if (market.settled) return Promise.resolve();
+      return new Promise(function (res) { marketWaiters.push(res); });
+    }
+  };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();

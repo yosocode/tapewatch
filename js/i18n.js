@@ -5,6 +5,16 @@
       title: 'TapeWatch — TapeOut Portfolio & TapeGit Push Gas Estimator',
       tagline: 'TapeOut portfolio tracker & TapeGit push gas estimator',
       subtitle: 'Live $BEM, $TAPE, OKB and TapeCode-Test1 holdings for any wallet — read-only, no wallet connect.',
+      nav_activity: 'Activity', live: 'Live', cached: 'cached',
+      act_title: 'On-chain activity', act_desc: 'Live $BEM and $TAPE trades and transfers, plus tracked wallets ranked by live on-chain balances.',
+      top_title: 'Top Tracked Wallets', tx_title: 'Live Transactions', f_all: 'All', f_nft: 'NFTs',
+      top_note: 'Ranked by live on-chain balances of wallets seen in recent $BEM / $TAPE activity, top $BEM holders and tracked TapeCode-Test1 owners. Not a full chain-wide holder index. Click a wallet to open its portfolio.',
+      tx_note: 'DEX buys/sells from GeckoTerminal plus recent on-chain transfers from public BSC and X Layer RPC. Click a wallet to open its portfolio.',
+      side_buy: 'Buy', side_sell: 'Sell', side_transfer: 'Transfer', side_mint: 'Mint', side_burn: 'Burn',
+      tx_wallet: 'Wallet', view_wallet: 'View portfolio of',
+      t_now: 'just now', t_s: '{n}s ago', t_m: '{n}m ago', t_h: '{n}h ago', t_d: '{n}d ago',
+      tx_none: 'No recent transactions for this filter.', top_none: 'No tracked wallets with holdings in this tab.',
+      act_error: 'Live data unavailable right now.', act_stale: 'Some live sources are busy — showing the last loaded data. Try Refresh.',
       nav_eco: 'Ecosystem', nav_overview: 'Overview', nav_portfolio: 'Portfolio', nav_gas: 'Gas Estimator',
       hero_title: 'The TapeOut & X Layer Explorer', tick_gas: 'X Layer Gas:',
       copy_addr: 'Copy address', alloc_title: 'Asset allocation', of_portfolio: 'of portfolio', holdings_title: 'Token & NFT Holdings', slider_label: 'Repository size slider',
@@ -47,12 +57,22 @@
       err_size: 'Enter a valid size, e.g. 200 KB.',
       footer_ro: 'Read-only. TapeWatch never asks for a wallet connection, signature or private key.',
       footer_os: 'Open source (MIT) · Built for TapeGit',
-      footer_data: 'Data: public BSC & X Layer RPC, GeckoTerminal, OKX, darkhouse.online.'
+      footer_data: 'Data: public BSC & X Layer RPC, GeckoTerminal, GoPlus, OKX, darkhouse.online.'
     },
     zh: {
       title: 'TapeWatch — TapeOut 资产追踪与 TapeGit 推送 Gas 估算',
       tagline: 'TapeOut 资产追踪与 TapeGit 推送 Gas 估算器',
       subtitle: '查询任意钱包的 $BEM、$TAPE、OKB 与 TapeCode-Test1 持仓 — 只读，无需连接钱包。',
+      nav_activity: '实时动态', live: '实时', cached: '缓存',
+      act_title: '链上动态', act_desc: '实时 $BEM 与 $TAPE 交易和转账，以及按实时链上余额排名的追踪钱包。',
+      top_title: '热门追踪钱包', tx_title: '实时交易', f_all: '全部', f_nft: 'NFT',
+      top_note: '按实时链上余额排名：来自近期 $BEM / $TAPE 活动的钱包、头部 $BEM 持有者与追踪的 TapeCode-Test1 持有者。并非全链持有者索引。点击钱包可查看其投资组合。',
+      tx_note: '来自 GeckoTerminal 的 DEX 买入/卖出，以及公共 BSC 与 X Layer RPC 的近期链上转账。点击钱包可查看其投资组合。',
+      side_buy: '买入', side_sell: '卖出', side_transfer: '转账', side_mint: '铸造', side_burn: '销毁',
+      tx_wallet: '钱包', view_wallet: '查看投资组合：',
+      t_now: '刚刚', t_s: '{n} 秒前', t_m: '{n} 分钟前', t_h: '{n} 小时前', t_d: '{n} 天前',
+      tx_none: '该筛选下暂无最近交易。', top_none: '该分类下暂无持仓的追踪钱包。',
+      act_error: '暂时无法获取实时数据。', act_stale: '部分实时数据源繁忙 — 正在显示上次加载的数据。请点击刷新重试。',
       nav_eco: '生态行情', nav_overview: '概览', nav_portfolio: '资产查询', nav_gas: 'Gas 估算',
       hero_title: 'TapeOut 与 X Layer 浏览器', tick_gas: 'X Layer Gas：',
       copy_addr: '复制地址', alloc_title: '资产分布', of_portfolio: '占比', holdings_title: '代币与 NFT 持仓', slider_label: '仓库大小滑块',
@@ -95,7 +115,7 @@
       err_size: '请输入有效大小，例如 200 KB。',
       footer_ro: '只读。TapeWatch 从不要求连接钱包、签名或私钥。',
       footer_os: '开源（MIT）· 为 TapeGit 而建',
-      footer_data: '数据来源：公共 BSC 与 X Layer RPC、GeckoTerminal、OKX、darkhouse.online。'
+      footer_data: '数据来源：公共 BSC 与 X Layer RPC、GeckoTerminal、GoPlus、OKX、darkhouse.online。'
     }
   };
 })(typeof self !== 'undefined' ? self : this);

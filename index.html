@@ -80,6 +80,7 @@
     <nav class="nav" aria-label="Sections">
       <a href="#ecosystem" data-i18n="nav_overview">Overview</a>
       <a href="#portfolio" data-i18n="nav_portfolio">Portfolio</a>
+      <a href="#activity" data-i18n="nav_activity">Activity</a>
       <a href="#gas" data-i18n="nav_gas">Gas Estimator</a>
     </nav>
   </div>
@@ -150,6 +151,48 @@
     <div class="stats-foot">
       <span class="muted small"><span class="live-dot" aria-hidden="true"></span> <span data-i18n="eco_title">Live ecosystem</span> · <span id="eco-updated"></span></span>
       <button id="refresh" class="link-btn" type="button"><svg class="ic"><use href="#i-refresh"/></svg><span data-i18n="refresh">Refresh</span></button>
+    </div>
+  </section>
+
+  <!-- Top tracked wallets + live transactions (BscScan-style twin cards) -->
+  <section id="activity" class="activity">
+    <div class="sec-head act-sec-head">
+      <div>
+        <h2><svg class="ic"><use href="#i-layers"/></svg><span data-i18n="act_title">On-chain activity</span></h2>
+        <p class="muted" data-i18n="act_desc">Live $BEM and $TAPE trades and transfers, plus tracked wallets ranked by live on-chain balances.</p>
+      </div>
+      <div class="act-tools">
+        <span class="muted small act-live-wrap"><span id="act-live" class="live-dot" aria-hidden="true"></span> <span data-i18n="live">Live</span> · <span id="act-updated"></span></span>
+        <button id="act-refresh" class="link-btn" type="button"><svg class="ic"><use href="#i-refresh"/></svg><span data-i18n="refresh">Refresh</span></button>
+      </div>
+    </div>
+    <p id="act-note" class="note small" hidden></p>
+    <div class="twin">
+      <div class="card twin-card" id="top-wallets">
+        <div class="twin-head">
+          <h3><svg class="ic"><use href="#i-wallet"/></svg><span data-i18n="top_title">Top Tracked Wallets</span></h3>
+          <div class="pills" role="group" data-i18n-aria="top_title" aria-label="Top Tracked Wallets">
+            <button type="button" class="pill on" data-top="all" aria-pressed="true" data-i18n="f_all">All</button>
+            <button type="button" class="pill" data-top="bem" aria-pressed="false">$BEM</button>
+            <button type="button" class="pill" data-top="tape" aria-pressed="false">$TAPE</button>
+            <button type="button" class="pill" data-top="nft" aria-pressed="false" data-i18n="f_nft">NFTs</button>
+          </div>
+        </div>
+        <ol id="top-list" class="act-list"></ol>
+        <div class="twin-foot muted small" data-i18n="top_note">Ranked by live on-chain balances of wallets seen in recent $BEM / $TAPE activity, top $BEM holders and tracked TapeCode-Test1 owners. Not a full chain-wide holder index. Click a wallet to open its portfolio.</div>
+      </div>
+      <div class="card twin-card" id="live-tx">
+        <div class="twin-head">
+          <h3><span class="live-dot" aria-hidden="true"></span><span data-i18n="tx_title">Live Transactions</span></h3>
+          <div class="pills" role="group" data-i18n-aria="tx_title" aria-label="Live Transactions">
+            <button type="button" class="pill on" data-txf="all" aria-pressed="true" data-i18n="f_all">All</button>
+            <button type="button" class="pill" data-txf="bem" aria-pressed="false">$BEM</button>
+            <button type="button" class="pill" data-txf="tape" aria-pressed="false">$TAPE</button>
+          </div>
+        </div>
+        <ul id="tx-list" class="act-list"></ul>
+        <div class="twin-foot muted small" data-i18n="tx_note">DEX buys/sells from GeckoTerminal plus recent on-chain transfers from public BSC and X Layer RPC. Click a wallet to open its portfolio.</div>
+      </div>
     </div>
   </section>
 
@@ -277,5 +320,6 @@
 <script src="js/logic.js"></script>
 <script src="js/i18n.js"></script>
 <script src="js/app.js"></script>
+<script src="js/activity.js"></script>
 </body>
 </html>
