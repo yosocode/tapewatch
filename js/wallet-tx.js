@@ -318,7 +318,7 @@
   }
   function loadApi(wallet) {
     var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 6000);
+    var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 12000);
     var opts = ctrl ? { signal: ctrl.signal } : {};
     return fetch(API_BASE + encodeURIComponent(wallet), opts).then(function (res) {
       if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -353,7 +353,13 @@
       });
     }
     // Fast path: the TapeWatch API returns the full history for any wallet in ~1-2 s.
-    return loadApi(S.wallet).then(function (rows) {
+    function loadApiWithRetry() {
+      return loadApi(S.wallet).catch(function () {
+        if (seq !== S.seq) throw new Error('stale');
+        return new Promise(function (r) { setTimeout(r, 400); }).then(function () { return loadApi(S.wallet); });
+      });
+    }
+    return loadApiWithRetry().then(function (rows) {
       if (seq !== S.seq) return;
       S.rows = rows;
       S.src = { bem: 'api', xl: 'api' };

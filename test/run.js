@@ -417,10 +417,11 @@ const path = require('path');
 const wtx = fs.readFileSync(path.join(__dirname, '..', 'js', 'wallet-tx.js'), 'utf8');
 const i18n = fs.readFileSync(path.join(__dirname, '..', 'js', 'i18n.js'), 'utf8');
 const worker = fs.readFileSync(path.join(__dirname, '..', 'worker', 'tapewatch-worker.js'), 'utf8');
-test('wallet-tx.js calls the TapeWatch API first with a 6 s timeout', () => {
+test('wallet-tx.js calls the TapeWatch API first with a 12 s timeout and one retry before the scan fallback', () => {
   if (!wtx.includes("https://tapewatch.darkhouse.online/api/tx?addr=")) throw new Error('API url missing');
-  if (!wtx.includes('return loadApi(S.wallet).then(')) throw new Error('API not first');
-  if (!wtx.includes('}, 6000);')) throw new Error('6 s timeout missing');
+  if (!wtx.includes('return loadApiWithRetry().then(')) throw new Error('API not first');
+  if (!wtx.includes('}, 12000);')) throw new Error('12 s timeout missing');
+  if (!wtx.includes('return loadApi(S.wallet); });')) throw new Error('retry missing');
   if (!wtx.includes('return scanFallback();')) throw new Error('fallback missing');
 });
 test('i18n has EN + ZH TapeWatch API footer text', () => {
@@ -430,7 +431,17 @@ test('i18n has EN + ZH TapeWatch API footer text', () => {
 test('worker serves /api/tx and proxies the GitHub Pages app', () => {
   if (!worker.includes("url.pathname === '/api/tx'")) throw new Error('api route missing');
   if (!worker.includes("https://yosocode.github.io/tapewatch")) throw new Error('proxy missing');
+  if (!worker.includes("'public, max-age=60, must-revalidate'")) throw new Error('asset cache override missing');
   if (!worker.includes("'Access-Control-Allow-Origin': '*'")) throw new Error('CORS missing');
+});
+
+test('address.html and index.html cache-bust script and stylesheet URLs', () => {
+  for (const f of ['address.html', 'index.html']) {
+    const h = fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+    const tags = h.match(/(?:src|href)="(?:js|css)\/[^"]+"/g) || [];
+    if (!tags.length) throw new Error(f + ' has no asset tags');
+    for (const t of tags) if (!t.includes('?v=')) throw new Error(f + ' unversioned asset ' + t);
+  }
 });
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');

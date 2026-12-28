@@ -413,6 +413,11 @@ async function proxy(request, url) {
   const out = new Headers(r.headers);
   out.delete('content-security-policy');
   out.set('X-TapeWatch-Proxy', 'github-pages');
+  // GitHub Pages sends max-age=600 (HTML) / the edge adds up to 4 h for JS; keep phones from running stale code.
+  const ct = (out.get('content-type') || '').toLowerCase();
+  if (/text\/html|javascript|text\/css/.test(ct) || /\.(html|js|css)$/.test(path) || path === '/') {
+    out.set('Cache-Control', 'public, max-age=60, must-revalidate');
+  }
   return new Response(request.method === 'HEAD' ? null : r.body, { status: r.status, statusText: r.statusText, headers: out });
 }
 
