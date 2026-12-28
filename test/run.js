@@ -305,5 +305,70 @@ test('parseGeckoToken: price, top-pool 24h change and pools', () => {
   eq(m.pools.length, 1); eq(m.pools[0].address, '0xe9c15f3d6125aa6268f57e2623e98518667747295e89269ad3f348db7986ac40');
 });
 
+
+console.log('Uppercase 0X prefix');
+test('accepts uppercase 0X prefix', () => eq(L.isAddress('0X966B47386AD4F44e28606563AccA1690e1BfE30f'), true));
+test('normalize 0X -> lowercase 0x', () => eq(L.normalizeAddress(' 0X966B47386AD4F44E28606563ACCA1690E1BFE30F '), '0x966b47386ad4f44e28606563acca1690e1bfe30f'));
+test('rejects 0xX prefix', () => eq(L.isAddress('0xX966B47386AD4F44e28606563AccA1690e1BfE30'), false));
+
+console.log('Address page URL');
+test('addressPageUrl builds address.html link, lowercased', () => eq(L.addressPageUrl('0x966B47386AD4F44e28606563AccA1690e1BfE30f'), 'address.html?addr=0x966b47386ad4f44e28606563acca1690e1bfe30f'));
+test('addressPageUrl keeps Chinese', () => eq(L.addressPageUrl('0X966B47386AD4F44e28606563AccA1690e1BfE30f', 'zh'), 'address.html?addr=0x966b47386ad4f44e28606563acca1690e1bfe30f&lang=zh'));
+test('addressPageUrl English adds no lang', () => eq(L.addressPageUrl('0x966B47386AD4F44e28606563AccA1690e1BfE30f', 'en'), 'address.html?addr=0x966b47386ad4f44e28606563acca1690e1bfe30f'));
+test('addressPageUrl invalid -> null', () => { eq(L.addressPageUrl('0x123'), null); eq(L.addressPageUrl(''), null); });
+
+console.log('Wallet transaction direction');
+const WALLET_A = '0x966b47386ad4f44e28606563acca1690e1bfe30f';
+const OTHER_A = '0x5ce033b2bfca3af30b3e8c8457deaf776a8b695a';
+const pad = a => '0x' + '0'.repeat(24) + a.slice(2).toLowerCase();
+test('IN when wallet is the receiver', () => eq(L.transferDirection(OTHER_A, WALLET_A.toUpperCase().replace('0X', '0x'), WALLET_A), 'in'));
+test('OUT when wallet is the sender', () => eq(L.transferDirection(WALLET_A, OTHER_A, WALLET_A), 'out'));
+test('SELF when wallet sends to itself', () => eq(L.transferDirection(WALLET_A, WALLET_A, WALLET_A), 'self'));
+test('null when wallet not involved / invalid', () => { eq(L.transferDirection(OTHER_A, OTHER_A, WALLET_A), null); eq(L.transferDirection(OTHER_A, WALLET_A, 'bad'), null); });
+test('topicAddress / addressTopic round trip', () => { eq(L.topicAddress(pad(WALLET_A)), WALLET_A); eq(L.addressTopic('0X' + WALLET_A.slice(2).toUpperCase()), pad(WALLET_A)); eq(L.topicAddress('0x12'), null); });
+const erc20 = (from, to, amt, block, li) => ({ topics: [L.TRANSFER_TOPIC, pad(from), pad(to)], data: '0x' + amt.toString(16), transactionHash: '0x' + 'ab'.repeat(32), blockNumber: '0x' + block.toString(16), logIndex: '0x' + li.toString(16), blockTimestamp: '0x65000000' });
+test('walletTransferRow decodes ERC-20 IN transfer (8 decimals)', () => {
+  const r = L.walletTransferRow(erc20(OTHER_A, WALLET_A, 250300000n, 100, 3), 'bem', 8, WALLET_A);
+  eq(r.dir, 'in'); eq(r.from, OTHER_A); eq(r.to, WALLET_A); near(r.amount, 2.503); eq(r.kind, 'transfer'); eq(r.block, 100); eq(r.logIndex, 3); eq(r.token, 'bem');
+});
+test('walletTransferRow decodes ERC-721 OUT transfer with tokenId', () => {
+  const log = { topics: [L.TRANSFER_TOPIC, pad(WALLET_A), pad(OTHER_A), '0x' + (42).toString(16)], data: '0x', transactionHash: '0x' + 'cd'.repeat(32), blockNumber: '0x10', logIndex: '0x0' };
+  const r = L.walletTransferRow(log, 'nft', 0, WALLET_A);
+  eq(r.dir, 'out'); eq(r.tokenId, '42'); eq(r.amount, 1);
+});
+test('walletTransferRow marks mint from zero address, ignores unrelated logs', () => {
+  eq(L.walletTransferRow(erc20(L.ZERO_ADDR, WALLET_A, 1n, 5, 0), 'tape', 8, WALLET_A).kind, 'mint');
+  eq(L.walletTransferRow(erc20(OTHER_A, OTHER_A, 1n, 5, 0), 'tape', 8, WALLET_A), null);
+});
+test('sortWalletTx newest block first, filterWalletTx by token', () => {
+  const rows = [{ token: 'bem', block: 1, logIndex: 0 }, { token: 'tape', block: 3, logIndex: 1 }, { token: 'nft', block: 3, logIndex: 2 }];
+  eq(L.sortWalletTx(rows).map(r => r.block + ':' + r.logIndex), ['3:2', '3:1', '1:0']);
+  eq(L.filterWalletTx(rows, 'tape').length, 1); eq(L.filterWalletTx(rows, 'all').length, 3);
+});
+
+console.log('TapeLiquid $TAPE quote price math');
+const word = n => n.toString(16).padStart(64, '0');
+test('TapeLiquid swap contract address', () => eq(L.TAPELIQUID_SWAP, '0x58ead5b41cfd3627791d439402dd65571c286484'));
+test('tapeQuoteCallData: previewSwap(1, true, 1e8)', () => eq(L.tapeQuoteCallData(), '0x31229486' + word(1n) + word(1n) + word(100000000n)));
+test('parseTapeQuote: OKB out / 1e18 = OKB per TAPE', () => {
+  // 0.0005 OKB for 1 TAPE -> 0.0005 OKB per TAPE (x OKB USD ~= $0.074)
+  near(L.parseTapeQuote('0x' + word(0n) + word(500000000000000n)), 0.0005, 1e-12);
+  near(L.parseTapeQuote('0x' + word(0n) + word(500000000000000n)) * 148.76, 0.07438, 1e-6);
+});
+test('parseTapeQuote: scales by amountIn', () => near(L.parseTapeQuote('0x' + word(0n) + word(1000000000000000n), 200000000n), 0.0005, 1e-12));
+test('parseTapeQuote rejects bad / zero results', () => { eq(L.parseTapeQuote('0x'), null); eq(L.parseTapeQuote(null), null); eq(L.parseTapeQuote('0x' + word(0n) + word(0n)), null); });
+test('tapeSwapOkbPrice: OKB-quoted swap, TAPE in', () => {
+  const log = { data: '0x' + word(1n) + word(1n) + word(200000000n) + word(1000000000000000n) }; // 2 TAPE -> 0.001 OKB
+  near(L.tapeSwapOkbPrice(log), 0.0005, 1e-12);
+});
+test('tapeSwapOkbPrice: OKB-quoted swap, TAPE out', () => {
+  const log = { data: '0x' + word(1n) + word(0n) + word(1000000000000000n) + word(200000000n) }; // 0.001 OKB -> 2 TAPE
+  near(L.tapeSwapOkbPrice(log), 0.0005, 1e-12);
+});
+test('tapeSwapOkbPrice ignores non-OKB quotes and short data', () => {
+  eq(L.tapeSwapOkbPrice({ data: '0x' + word(0n) + word(1n) + word(1n) + word(1n) }), null);
+  eq(L.tapeSwapOkbPrice({ data: '0x1234' }), null); eq(L.tapeSwapOkbPrice(null), null);
+});
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-theme-pref="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Address — TapeWatch</title>
+<meta name="description" content="Read-only TapeOut portfolio tracker: live $BEM, TapeLiquid $TAPE, OKB, TapeCode-Test1 NFTs and a TapeGit push gas estimator.">
+<meta name="theme-color" content="#111111">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230784c3'/%3E%3Cpath d='M12 34h9l5-12 8 22 6-14 4 4h8' fill='none' stroke='%23fff' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='50' cy='15' r='6' fill='%23f0b90b'/%3E%3C/svg%3E">
+<script>
+/* Theme + language before first paint (no flash). */
+(function () {
+  var d = document.documentElement;
+  try {
+    var p = localStorage.getItem('tapewatch-theme') || 'auto';
+    if (['auto', 'dark', 'light', 'black'].indexOf(p) === -1) p = 'auto';
+    var r = p;
+    if (p === 'auto') r = window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+    d.setAttribute('data-theme', r);
+    d.setAttribute('data-theme-pref', p);
+    var q = new URLSearchParams(location.search).get('lang');
+    var l = (q === 'zh' || q === 'en') ? q : localStorage.getItem('tapewatch-lang');
+    if (l === 'zh') d.lang = 'zh-CN';
+  } catch (e) {}
+})();
+</script>
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body class="addr-page">
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"/><path d="M20 20v-4h-4"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></symbol>
+  <symbol id="i-ext" viewBox="0 0 24 24"><path d="M14 4h6v6"/><path d="M20 4 10 14"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18 14 14 0 0 1 0-18z"/></symbol>
+  <symbol id="i-coin" viewBox="0 0 24 24"><ellipse cx="12" cy="6.5" rx="7.5" ry="3"/><path d="M4.5 6.5v11c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-11"/><path d="M4.5 12c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3"/></symbol>
+  <symbol id="i-drop" viewBox="0 0 24 24"><path d="M12 3s6.5 7 6.5 11.5a6.5 6.5 0 0 1-13 0C5.5 10 12 3 12 3z"/><path d="M9 14.5a3 3 0 0 0 3 3"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 16 9 5 9-5"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="m21 16-5-5-9 9"/></symbol>
+  <symbol id="i-gas" viewBox="0 0 24 24"><path d="M5 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16"/><path d="M3 21h14"/><path d="M8 7h4v4H8z"/><path d="M15 9h2.5a1.5 1.5 0 0 1 1.5 1.5V16a1.5 1.5 0 0 0 3 0V9l-2.5-2.5"/></symbol>
+  <symbol id="i-cube" viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></symbol>
+  <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5H18v3"/><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M16 13.5h2"/></symbol>
+</svg>
+
+<!-- Top utility ticker bar -->
+<div class="ticker">
+  <div class="wrap ticker-in">
+    <div class="tick-list">
+      <span class="tick"><span class="tick-k">$BEM:</span> <b id="tk-bem" class="tick-v">…</b> <span id="tk-bem-chg" class="chg"></span></span>
+      <span class="tick"><span class="tick-k">$TAPE:</span> <b id="tk-tape" class="tick-v">…</b> <span id="tk-tape-chg" class="chg"></span></span>
+      <span class="tick tick-okb"><span class="tick-k">OKB:</span> <b id="tk-okb" class="tick-v">…</b></span>
+      <span class="tick"><span class="tick-k" data-i18n="tick_gas">X Layer Gas:</span> <b id="tk-gas" class="tick-v">…</b></span>
+    </div>
+    <div class="controls">
+      <label class="sr" for="theme" data-i18n="theme_label">Theme</label>
+      <div class="sel-wrap">
+        <select id="theme" class="select">
+          <option value="auto" data-i18n="theme_auto">Auto</option>
+          <option value="dark" data-i18n="theme_dark">Dark</option>
+          <option value="light" data-i18n="theme_light">Light</option>
+          <option value="black" data-i18n="theme_black">Black</option>
+        </select>
+      </div>
+      <button id="lang-toggle" class="tick-btn" type="button"><svg class="ic"><use href="#i-globe"/></svg><span class="lbl">中文</span></button>
+    </div>
+  </div>
+</div>
+
+<!-- Main navbar -->
+<header class="top">
+  <div class="wrap top-in">
+    <a class="brand" href="./" aria-label="TapeWatch">
+      <span class="logo" aria-hidden="true">
+        <svg viewBox="0 0 40 40"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0a9ad9"/><stop offset="1" stop-color="#075e8c"/></linearGradient></defs><rect x="1" y="1" width="38" height="38" rx="10" fill="url(#lg)"/><path d="M7 21.5h5.5l3.2-7.5 5 13 3.6-8.5 2.4 3h6.3" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="31.5" cy="9" r="3.6" fill="#f0b90b" stroke="#fff" stroke-width="1.2"/></svg>
+      </span>
+      <span class="brand-txt"><strong>Tape<span>Watch</span></strong><small data-i18n="tagline">TapeOut portfolio tracker &amp; TapeGit push gas estimator</small></span>
+    </a>
+    <nav class="nav" data-i18n-aria="nav_sections" aria-label="Sections">
+      <a href="index.html" data-i18n="nav_home">Home</a>
+      <a href="index.html#watchlist" data-i18n="watchlist">Watchlist</a>
+      <a href="index.html#activity" data-i18n="nav_activity">Activity</a>
+      <a href="index.html#gas" data-i18n="nav_gas">Gas Estimator</a>
+    </nav>
+  </div>
+</header>
+
+<!-- Address page heading + compact search -->
+<section class="addr-hero" id="search">
+  <div class="wrap addr-hero-in">
+    <div class="addr-hero-title">
+      <a class="back-link" href="index.html"><span aria-hidden="true">&larr;</span> <span data-i18n="nav_home">Home</span></a>
+      <h1><svg class="ic"><use href="#i-wallet"/></svg><span data-i18n="addr_page_title">Address</span> <code id="addr-title" class="mono"></code></h1>
+    </div>
+    <form id="lookup-form" class="lookup compact" novalidate>
+      <label class="sr" for="addr" data-i18n="addr_label">Wallet address</label>
+      <div class="search-box">
+        <input id="addr" class="input mono" type="text" inputmode="text" autocomplete="off" spellcheck="false" placeholder="0x…" data-i18n-ph="addr_ph">
+        <button class="btn search-btn" type="submit" data-i18n-aria="lookup" aria-label="Look up"><svg class="ic"><use href="#i-search"/></svg><span class="search-lbl" data-i18n="lookup">Look up</span></button>
+      </div>
+    </form>
+  </div>
+  <div class="wrap"><p id="pf-status" class="status" role="status" aria-live="polite"></p></div>
+</section>
+
+<main class="wrap">
+  <p id="addr-invalid" class="card empty" hidden><span class="empty-ic"><svg class="ic"><use href="#i-search"/></svg></span><span data-i18n="err_invalid">Please enter a valid 0x address (40 hex characters).</span><a class="btn ghost small-btn" href="index.html" data-i18n="back_home">Back to TapeWatch home</a></p>
+
+  <!-- Address overview: address, actions, total value, allocation -->
+  <section id="portfolio" class="pf-section addr-overview">
+    <div id="pf-result" class="card pf">
+      <div class="pf-head">
+        <div class="pf-id">
+          <span class="pf-k" data-i18n="addr_label">Wallet address</span>
+          <div class="pf-addr-row">
+            <span class="addr-line"><code id="pf-addr" class="mono"></code>
+            <button id="copy-addr" class="icon-btn" type="button" data-i18n-aria="copy_addr" aria-label="Copy address" title="Copy address" data-i18n-title="copy_addr"><svg class="ic"><use href="#i-copy"/></svg></button></span>
+            <span class="pf-btns"><button id="watch-toggle" class="btn ghost small-btn" type="button" hidden></button>
+            <button id="share" class="btn ghost small-btn"><svg class="ic"><use href="#i-link"/></svg><span class="lbl" data-i18n="share">Copy share link</span></button></span>
+          </div>
+        </div>
+        <div class="pf-total">
+          <span class="pf-k" data-i18n="total_title">Total portfolio value</span>
+          <strong id="pf-total" class="total-v">—</strong>
+          <span id="pf-partial" class="muted small" hidden></span>
+        </div>
+        <div class="alloc">
+          <div class="alloc-head"><span data-i18n="alloc_title">Asset allocation</span></div>
+          <div id="alloc-bar" class="alloc-bar" role="img" data-i18n-aria="alloc_title" aria-label="Asset allocation"></div>
+          <ul id="alloc-legend" class="alloc-legend"></ul>
+        </div>
+      </div>
+
+      <div class="panel-head"><h3 data-i18n="holdings_title">Token &amp; NFT Holdings</h3><span class="muted small" data-i18n="chains_both">BNB Chain · X Layer</span></div>
+      <div class="table-wrap">
+        <table class="tbl">
+          <thead><tr>
+            <th data-col="col_asset" data-i18n="col_asset">Asset</th><th data-col="col_chain" data-i18n="col_chain">Chain</th><th data-col="col_balance" data-i18n="col_balance">Balance</th><th data-col="col_price" data-i18n="col_price">Price</th><th data-col="col_value" data-i18n="col_value">USD value</th>
+          </tr></thead>
+          <tbody id="pf-rows"></tbody>
+        </table>
+      </div>
+      <div class="links">
+        <span class="muted small" data-i18n="links">Explorer links</span>
+        <a id="lnk-bscscan" class="lpill" href="https://bscscan.com" target="_blank" rel="noopener noreferrer"><span data-i18n="link_bscscan">BscScan</span><svg class="ic"><use href="#i-ext"/></svg></a>
+        <a id="lnk-oklink" class="lpill" href="https://www.oklink.com/x-layer" target="_blank" rel="noopener noreferrer"><span data-i18n="link_oklink">OKLink X Layer</span><svg class="ic"><use href="#i-ext"/></svg></a>
+        <a id="lnk-market" class="lpill" href="https://darkhouse.online/" target="_blank" rel="noopener noreferrer"><span data-i18n="link_market">TapeOut NFT Marketplace</span><svg class="ic"><use href="#i-ext"/></svg></a>
+        <a id="lnk-tapeliquid" class="lpill" href="https://tapeliquid.net/" target="_blank" rel="noopener noreferrer"><span data-i18n="link_tapeliquid">TapeLiquid</span><svg class="ic"><use href="#i-ext"/></svg></a>
+        <a id="lnk-tape-token" class="lpill" href="https://www.oklink.com/x-layer" target="_blank" rel="noopener noreferrer"><span data-i18n="link_tape_token">$TAPE on OKLink</span><svg class="ic"><use href="#i-ext"/></svg></a>
+      </div>
+    </div>
+  </section>
+
+  <!-- Wallet transactions (BscScan address-page style) -->
+  <section id="wallet-tx" class="card wtx">
+    <div class="twin-head wtx-head">
+      <h3><svg class="ic"><use href="#i-layers"/></svg><span data-i18n="wtx_title">Wallet Transactions</span></h3>
+      <div class="wtx-tools">
+        <div class="pills" role="group" data-i18n-aria="wtx_title" aria-label="Wallet Transactions">
+          <button type="button" class="pill on" data-wf="all" aria-pressed="true" data-i18n="f_all">All</button>
+          <button type="button" class="pill" data-wf="bem" aria-pressed="false">$BEM</button>
+          <button type="button" class="pill" data-wf="tape" aria-pressed="false">$TAPE</button>
+          <button type="button" class="pill" data-wf="nft" aria-pressed="false" data-i18n="f_nft">NFTs</button>
+        </div>
+        <button id="wtx-refresh" class="link-btn" type="button"><svg class="ic"><use href="#i-refresh"/></svg><span data-i18n="refresh">Refresh</span></button>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table class="tbl wtx-tbl">
+        <thead><tr>
+          <th data-i18n="wtx_dir">In/Out</th><th data-i18n="col_asset">Asset</th><th data-i18n="wtx_from">From</th><th aria-hidden="true"></th><th data-i18n="wtx_to">To</th><th data-i18n="wtx_amount">Amount</th><th data-i18n="col_value">USD value</th><th data-i18n="wtx_age">Age</th><th data-i18n="wtx_tx">Txn hash</th>
+        </tr></thead>
+        <tbody id="wtx-rows"></tbody>
+      </table>
+    </div>
+    <div id="wtx-empty" class="wtx-empty" hidden></div>
+    <div class="twin-foot muted small wtx-foot"><span id="wtx-window"></span> <span data-i18n="wtx_full">Full history:</span> <a id="wtx-bsc" href="https://bscscan.com" target="_blank" rel="noopener noreferrer">BscScan ($BEM)</a> · <a id="wtx-oklink" href="https://www.oklink.com/x-layer" target="_blank" rel="noopener noreferrer">OKLink X Layer ($TAPE, NFT)</a></div>
+  </section>
+
+  <!-- Watchlist -->
+  <section id="watchlist" class="watch-section">
+    <div class="card watch">
+      <h3><svg class="ic"><use href="#i-star"/></svg><span data-i18n="watchlist">Watchlist</span></h3>
+      <ul id="watch-list" class="watch-list"></ul>
+      <p id="watch-empty" class="muted small" data-i18n="watch_empty">No saved wallets yet. Look up an address and tap “Save to watchlist”.</p>
+    </div>
+  </section>
+
+
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-in">
+    <div class="foot-brand"><span class="logo sm" aria-hidden="true"><svg viewBox="0 0 40 40"><rect x="1" y="1" width="38" height="38" rx="10" fill="url(#lg)"/><path d="M7 21.5h5.5l3.2-7.5 5 13 3.6-8.5 2.4 3h6.3" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="31.5" cy="9" r="3.6" fill="#f0b90b" stroke="#fff" stroke-width="1.2"/></svg></span><strong>Tape<span>Watch</span></strong></div>
+    <div>
+      <p data-i18n="footer_ro">Read-only. TapeWatch never asks for a wallet connection, signature or private key.</p>
+      <p><span data-i18n="footer_os">Open source (MIT) · Built for TapeGit</span> · <a href="https://github.com/yosocode/tapewatch" target="_blank" rel="noopener noreferrer">GitHub</a> · <a href="https://tapegit.com/" target="_blank" rel="noopener noreferrer">TapeGit</a></p>
+      <p class="muted" data-i18n="footer_data">Data: public BSC &amp; X Layer RPC, DexScreener, GeckoTerminal, TapeLiquid, GoPlus, OKX, darkhouse.online.</p>
+    </div>
+  </div>
+</footer>
+
+<script src="js/logic.js"></script>
+<script src="js/i18n.js"></script>
+<script src="js/app.js"></script>
+<script src="js/wallet-tx.js"></script>
+</body>
+</html>

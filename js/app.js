@@ -4,6 +4,8 @@
   var L = window.TWLogic;
   var I18N = window.TW_I18N;
   var $ = function (id) { return document.getElementById(id); };
+  var IS_ADDR_PAGE = !!document.getElementById('wallet-tx');
+  function pageUrl(addr) { return L.addressPageUrl(addr, state.lang); }
 
   var RPC = {
     bsc: ['https://bsc-dataseed.binance.org', 'https://bsc-dataseed1.defibit.io', 'https://bsc-rpc.publicnode.com'],
@@ -94,8 +96,8 @@
      GeckoTerminal's free API rate-limits bursts (429 without CORS headers shows as net::ERR_FAILED),
      so every GeckoTerminal request goes through one spaced queue, token info (price + top pools) is
      fetched once and shared with activity.js, and $BEM uses DexScreener first. */
-  var MARKET_KEY = 'tapewatch-market-v1';
-  var market = { bem: { price: null, chg: null, pools: [], src: null }, tape: { price: null, chg: null, pools: [], src: null }, settled: false };
+  var MARKET_KEY = 'tapewatch-market-v2';
+  var market = { bem: { price: null, chg: null, pools: [], src: null }, tape: { price: null, chg: null, pools: [], src: null, okbPerTape: null, okbPerTape24h: null }, settled: false };
   var marketWaiters = [];
   var geckoChain = Promise.resolve(), geckoLast = 0, geckoCoolUntil = 0;
   var GECKO_GAP = 1200;
@@ -146,12 +148,54 @@
     if (m.price !== null) { market[key].price = m.price; market[key].chg = m.chg; market[key].src = m.src || 'geckoterminal'; }
     if (m.pools && m.pools.length) market[key].pools = m.pools;
   }
+  /* $TAPE: live quote from the TapeLiquid swap contract (sell 1 TAPE -> OKB). Never uses the
+     GeckoTerminal v4 pool price, which is quoted far above the real TapeLiquid market. */
+  function tapeLiquidQuote() {
+    return rpcCall('xlayer', 'eth_call', [{ to: L.TAPELIQUID_SWAP, data: L.tapeQuoteCallData() }, 'latest']).then(function (r) {
+      var q = L.parseTapeQuote(r);
+      if (q === null) throw new Error('no tapeliquid quote');
+      return q;
+    });
+  }
+  var TAPE_SWAP_TOPIC = null; // filled lazily below
+  function tapeChange24h() {
+    if (market.tape.okbPerTape24h !== null && market.tape.chgAt && Date.now() - market.tape.chgAt < 10 * 60000) return Promise.resolve(market.tape.okbPerTape24h);
+    return rpcCall('xlayer', 'eth_blockNumber', []).then(function (bn) {
+      var latest = parseInt(bn, 16);
+      var target = latest - 86400; // X Layer ~1 block / second
+      // look around 24h ago (and a little earlier) for TapeLiquid OKB-quoted swaps
+      var calls = [];
+      for (var k = 0; k < 8; k++) {
+        var hi = target - k * 100, lo = hi - 99;
+        calls.push({ jsonrpc: '2.0', id: k, method: 'eth_getLogs', params: [{ address: L.TAPELIQUID_SWAP, fromBlock: '0x' + lo.toString(16), toBlock: '0x' + hi.toString(16) }] });
+      }
+      return fetchJson(RPC.xlayer[0], { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(calls) }, 15000).catch(function () { return null; }).then(function (res) {
+        if (!Array.isArray(res)) return rpcCall('xlayer', 'eth_getLogs', [{ address: L.TAPELIQUID_SWAP, fromBlock: '0x' + (target - 99).toString(16), toBlock: '0x' + target.toString(16) }]).then(function (r) { return [{ result: r }]; }, function () { return null; });
+        return res;
+      });
+    }).then(function (res) {
+      if (!res) return null;
+      var prices = [];
+      res.forEach(function (x) { if (x && Array.isArray(x.result)) x.result.forEach(function (l) { var p = L.tapeSwapOkbPrice(l); if (p !== null) prices.push(p); }); });
+      if (!prices.length) return null;
+      prices.sort(function (a, b) { return a - b; });
+      var med = prices[Math.floor(prices.length / 2)];
+      market.tape.okbPerTape24h = med; market.tape.chgAt = Date.now();
+      return med;
+    }).catch(function () { return null; });
+  }
   function loadMarket() {
     loadMarketCache();
     var bem = dexScreenerBem().catch(function () { return geckoTokenMarket('bsc', L.TOKENS.BEM.address); }).catch(function () { return null; });
-    var tape = geckoTokenMarket('x-layer', L.TOKENS.TAPE.address).catch(function () { return null; });
-    return Promise.all([bem, tape]).then(function (r) {
-      applyMarket('bem', r[0]); applyMarket('tape', r[1]);
+    // GeckoTerminal is still used for $TAPE pool discovery (trades feed) only, not for its price.
+    var tapePools = geckoTokenMarket('x-layer', L.TOKENS.TAPE.address).catch(function () { return null; });
+    var tapeQuote = tapeLiquidQuote().catch(function () { return null; });
+    var tapePrev = tapeChange24h();
+    return Promise.all([bem, tapePools, tapeQuote, tapePrev]).then(function (r) {
+      applyMarket('bem', r[0]);
+      if (r[1] && r[1].pools && r[1].pools.length) market.tape.pools = r[1].pools;
+      if (r[2] !== null) { market.tape.okbPerTape = r[2]; market.tape.src = 'tapeliquid'; }
+      if (r[3] !== null) market.tape.okbPerTape24h = r[3];
       market.settled = true;
       saveMarketCache();
       marketWaiters.splice(0).forEach(function (fn) { fn(); });
@@ -231,17 +275,19 @@
   function setEco(id, value, chg) {
     setTick(id, value, chg);
     var el = $(id);
+    if (!el) return;
     el.textContent = value;
     el.removeAttribute('data-loading');
     el.classList.remove('muted');
     if (chg !== undefined) {
       var c = $(id + '-chg');
+      if (!c) return;
       c.textContent = chg === null || chg === undefined ? '' : t('change24') + ' ' + fmtChg(chg);
       c.className = 'chg ' + (chg > 0 ? 'up' : chg < 0 ? 'down' : '');
     }
   }
   /* Keep the last good value when a public API is briefly unavailable (e.g. rate limit). */
-  var CACHE_KEY = 'tapewatch-last-prices';
+  var CACHE_KEY = 'tapewatch-last-prices-v2';
   function savePriceCache() {
     try {
       lsSet(CACHE_KEY, JSON.stringify({ prices: state.prices, gasPriceWei: state.gasPriceWei === null ? null : state.gasPriceWei.toString(), block: state.block, at: Date.now() }));
@@ -262,6 +308,7 @@
   function setEcoFail(id) {
     setTick(id, '—');
     var el = $(id);
+    if (!el) return;
     el.textContent = t('unavailable');
     el.removeAttribute('data-loading');
     el.classList.add('muted');
@@ -276,16 +323,22 @@
       if (state.prices.bem === null) setEcoFail('eco-bem'); else setEco('eco-bem', fmtUsd(state.prices.bem, true), state.prices.bemChg);
     }));
 
-    jobs.push(marketP.then(function () {
-      if (market.tape.price !== null) { state.prices.tape = market.tape.price; state.prices.tapeChg = market.tape.chg; }
-      if (state.prices.tape === null) setEcoFail('eco-tape'); else setEco('eco-tape', fmtUsd(state.prices.tape, true), state.prices.tapeChg);
-    }));
-
-    jobs.push(Promise.all([okbPrice().catch(function () { return null; }), okbChange()]).then(function (r) {
+    var okbP = Promise.all([okbPrice().catch(function () { return null; }), okbChange()]).then(function (r) {
       if (Number.isFinite(r[0])) state.prices.okb = r[0];
       if (r[1] !== null) state.prices.okbChg = r[1];
       if (state.prices.okb === null) setEcoFail('eco-okb'); else setEco('eco-okb', fmtUsd(state.prices.okb), r[1]);
+    });
+    jobs.push(okbP);
+
+    jobs.push(Promise.all([marketP, okbP]).then(function () {
+      if (market.tape.okbPerTape !== null && typeof state.prices.okb === 'number') {
+        state.prices.tape = market.tape.okbPerTape * state.prices.okb;
+        state.prices.tapeChg = market.tape.okbPerTape24h !== null ? L.pctChange(market.tape.okbPerTape, market.tape.okbPerTape24h) : null;
+        market.tape.price = state.prices.tape;
+      }
+      if (state.prices.tape === null) setEcoFail('eco-tape'); else setEco('eco-tape', fmtUsd(state.prices.tape, true), state.prices.tapeChg);
     }));
+
 
     jobs.push(floorPrice().then(function (f) {
       if (f !== null) state.prices.floor = f;
@@ -306,36 +359,72 @@
 
     return Promise.all(jobs).then(function () {
       var now = new Date();
-      $('eco-updated').textContent = t('updated') + ' ' + now.toLocaleTimeString(state.lang === 'zh' ? 'zh-CN' : 'en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      if ($('eco-updated')) $('eco-updated').textContent = t('updated') + ' ' + now.toLocaleTimeString(state.lang === 'zh' ? 'zh-CN' : 'en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
       savePriceCache();
       renderPortfolio();
       renderGas();
       if (window.TWActivity) window.TWActivity.setPrices(state.prices);
+      notifyWalletTx('prices');
       document.documentElement.setAttribute('data-eco-loaded', '1');
     });
   }
 
   /* ---------- portfolio ---------- */
+  /* Invalid address: hide any previously loaded wallet so stale data never stays on screen. */
+  function showInvalid() {
+    var inv = $('addr-invalid');
+    if (inv) inv.hidden = false;
+    if ($('pf-result')) $('pf-result').hidden = true;
+    if ($('wallet-tx')) $('wallet-tx').hidden = true;
+    if ($('watchlist') && IS_ADDR_PAGE) $('watchlist').hidden = true;
+    if ($('addr-title')) $('addr-title').textContent = '';
+    state.wallet = null;
+    state.balances = null;
+    state.lookupSeq++;
+  }
+  function notifyWalletTx(kind) {
+    var w = window.TWWalletTx;
+    if (!w) return;
+    if (kind === 'lang' && w.setLang) w.setLang(state.lang);
+    if (kind === 'prices' && w.setPrices) w.setPrices(state.prices);
+  }
+
   function setStatus(msg, kind) {
     var s = $('pf-status');
     s.textContent = msg || '';
     s.className = 'status' + (kind ? ' ' + kind : '');
   }
 
+  /* Homepage: a valid address opens the dedicated Address page (BscScan style). */
+  function goToAddress(addr) {
+    var norm = L.normalizeAddress(addr);
+    if (!norm) { setStatus(t('err_invalid'), 'error'); $('addr').setAttribute('aria-invalid', 'true'); state.statusKey = 'err_invalid'; return; }
+    $('addr').removeAttribute('aria-invalid');
+    location.href = pageUrl(norm);
+  }
+
   function lookup(addr, pushUrl) {
     var norm = L.normalizeAddress(addr);
-    if (!norm) { setStatus(t('err_invalid'), 'error'); $('addr').setAttribute('aria-invalid', 'true'); return; }
+    if (!norm) {
+      setStatus(t('err_invalid'), 'error'); $('addr').setAttribute('aria-invalid', 'true'); state.statusKey = 'err_invalid';
+      if (IS_ADDR_PAGE) showInvalid();
+      return;
+    }
     $('addr').removeAttribute('aria-invalid');
-    $('addr').value = addr.trim();
+    $('addr').value = norm;
+    if ($('addr-title')) $('addr-title').textContent = norm;
+    if ($('addr-invalid')) $('addr-invalid').hidden = true;
+    if ($('watchlist') && IS_ADDR_PAGE) $('watchlist').hidden = false;
+    if ($('wallet-tx') && state.wallet !== norm) $('wallet-tx').hidden = false;
     state.wallet = norm;
     var seq = ++state.lookupSeq;
-    setStatus(t('reading'));
+    setStatus(t('reading')); state.statusKey = 'reading';
     $('pf-result').hidden = false;
-    $('pf-empty').hidden = true;
+    if ($('pf-empty')) $('pf-empty').hidden = true;
     if (pushUrl !== false) {
       try {
         var u = new URL(location.href);
-        u.searchParams.set('addr', addr.trim());
+        u.searchParams.set('addr', norm);
         history.replaceState(null, '', u.pathname + u.search + u.hash);
       } catch (e) {}
     }
@@ -357,6 +446,7 @@
       state.balances = b;
       var failed = keys.some(function (k) { return b[k] === null; });
       setStatus(failed ? t('retry_hint') : '', failed ? 'warn' : '');
+      state.statusKey = failed ? 'retry_hint' : '';
       renderPortfolio();
       renderWatchButton();
       document.documentElement.setAttribute('data-lookup-done', '1');
@@ -522,6 +612,7 @@
   function setWatch(list) { lsSet(LS.watch, JSON.stringify(list)); }
   function renderWatchButton() {
     var btn = $('watch-toggle');
+    if (!btn) return;
     if (!state.wallet) { btn.hidden = true; return; }
     btn.hidden = false;
     var saved = getWatch().indexOf(state.wallet) !== -1;
@@ -537,7 +628,7 @@
       var li = document.createElement('li');
       var b = document.createElement('button');
       b.type = 'button'; b.className = 'chip addr'; b.textContent = L.shortAddr(a); b.title = a;
-      b.addEventListener('click', function () { lookup(a); });
+      b.addEventListener('click', function () { location.href = pageUrl(a); });
       var rm = document.createElement('button');
       rm.type = 'button'; rm.className = 'chip rm'; rm.textContent = '×';
       rm.setAttribute('aria-label', t('watch_remove') + ' ' + a);
@@ -574,6 +665,7 @@
     });
   }
   function renderGas() {
+    if (!$('size')) return;
     var bytes = currentBytes();
     syncSlider(bytes);
     var err = $('size-err');
@@ -607,35 +699,35 @@
     state.lang = lang === 'zh' ? 'zh' : 'en';
     lsSet(LS.lang, state.lang);
     document.documentElement.lang = state.lang === 'zh' ? 'zh-CN' : 'en';
-    document.title = t('title');
+    document.title = IS_ADDR_PAGE ? t('addr_title_doc') : t('title');
     document.querySelectorAll('[data-i18n]').forEach(function (el) { el.textContent = t(el.getAttribute('data-i18n')); });
     document.querySelectorAll('[data-i18n-ph]').forEach(function (el) { el.setAttribute('placeholder', t(el.getAttribute('data-i18n-ph'))); });
     document.querySelectorAll('[data-loading]').forEach(function (el) { el.textContent = t('loading'); });
     document.querySelectorAll('[data-i18n-aria]').forEach(function (el) { el.setAttribute('aria-label', t(el.getAttribute('data-i18n-aria'))); });
+    document.querySelectorAll('[data-i18n-title]').forEach(function (el) { el.setAttribute('title', t(el.getAttribute('data-i18n-title'))); });
     ($('lang-toggle').querySelector('.lbl') || $('lang-toggle')).textContent = state.lang === 'zh' ? 'EN' : '中文';
     $('lang-toggle').setAttribute('aria-label', t('lang_label'));
     // re-render dynamic text
     ['eco-bem', 'eco-tape', 'eco-okb', 'eco-floor', 'eco-gas', 'eco-block'].forEach(function (id) {
-      if ($(id).classList.contains('muted')) { $(id).textContent = t('unavailable'); setTick(id, '—'); }
+      if ($(id) && $(id).classList.contains('muted')) { $(id).textContent = t('unavailable'); setTick(id, '—'); }
     });
     [['eco-bem', 'bemChg'], ['eco-tape', 'tapeChg'], ['eco-okb', 'okbChg']].forEach(function (pair) {
       var c = state.prices[pair[1]];
       var el = $(pair[0] + '-chg');
-      if (el.textContent) el.textContent = c === null ? '' : t('change24') + ' ' + fmtChg(c);
+      if (el && el.textContent) el.textContent = c === null ? '' : t('change24') + ' ' + fmtChg(c);
     });
-    if ($('eco-updated').textContent) {
+    if ($('eco-updated') && $('eco-updated').textContent) {
       var time = $('eco-updated').textContent.split(' ').pop();
       $('eco-updated').textContent = t('updated') + ' ' + time;
     }
     var st = $('pf-status');
-    if (st.classList.contains('error')) st.textContent = t('err_invalid');
-    else if (st.classList.contains('warn')) st.textContent = t('retry_hint');
-    else if (st.textContent) st.textContent = '';
+    if (st && state.statusKey) st.textContent = t(state.statusKey);
     renderPortfolio();
     renderWatchButton();
     renderWatchlist();
     renderGas();
     if (window.TWActivity) window.TWActivity.setLang(state.lang);
+    notifyWalletTx('lang');
   }
 
   function applyTheme(pref) {
@@ -664,43 +756,51 @@
     }
     $('lang-toggle').addEventListener('click', function () { applyLang(state.lang === 'zh' ? 'en' : 'zh'); });
 
-    $('lookup-form').addEventListener('submit', function (e) { e.preventDefault(); lookup($('addr').value); });
-    document.querySelectorAll('[data-sample]').forEach(function (b) {
-      b.addEventListener('click', function () { lookup(SAMPLES[b.getAttribute('data-sample')]); });
+    $('lookup-form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (IS_ADDR_PAGE) {
+        var n = L.normalizeAddress($('addr').value);
+        if (!n) { setStatus(t('err_invalid'), 'error'); state.statusKey = 'err_invalid'; $('addr').setAttribute('aria-invalid', 'true'); showInvalid(); return; }
+        if (n === state.wallet) { lookup(n); return; }
+        location.href = pageUrl(n);
+      } else goToAddress($('addr').value);
     });
-    $('watch-toggle').addEventListener('click', function () {
+    document.querySelectorAll('[data-sample]').forEach(function (b) {
+      b.addEventListener('click', function () { location.href = pageUrl(SAMPLES[b.getAttribute('data-sample')]); });
+    });
+    if ($('watch-toggle')) $('watch-toggle').addEventListener('click', function () {
       if (!state.wallet) return;
       var list = getWatch();
       var i = list.indexOf(state.wallet);
       if (i === -1) list.push(state.wallet); else list.splice(i, 1);
       setWatch(list); renderWatchlist(); renderWatchButton();
     });
-    $('share').addEventListener('click', function () {
+    if ($('share')) $('share').addEventListener('click', function () {
       var url = location.href;
       var lbl = $('share').querySelector('.lbl') || $('share');
       var done = function () { lbl.textContent = t('copied'); setTimeout(function () { lbl.textContent = t('share'); }, 1500); };
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, function () {});
     });
-    $('copy-addr').addEventListener('click', function () {
+    if ($('copy-addr')) $('copy-addr').addEventListener('click', function () {
       if (!state.wallet) return;
       var btn = $('copy-addr');
       var done = function () { btn.classList.add('done'); setTimeout(function () { btn.classList.remove('done'); }, 1200); };
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(state.wallet).then(done, function () {});
     });
-    $('size-range').addEventListener('input', function () {
+    if ($('size-range')) $('size-range').addEventListener('input', function () {
       var kb = sliderToKb(parseFloat(this.value));
       kb = kb < 10 ? Math.round(kb * 10) / 10 : Math.round(kb);
       if (kb >= 1024) { $('size').value = String(Math.round(kb / 1024 * 1000) / 1000); $('unit').value = 'MB'; }
       else { $('size').value = String(kb); $('unit').value = 'KB'; }
       renderGas();
     });
-    $('refresh').addEventListener('click', function () {
+    if ($('refresh')) $('refresh').addEventListener('click', function () {
       loadEcosystem();
       if (state.wallet) lookup(state.wallet, false);
     });
 
-    $('size').addEventListener('input', renderGas);
-    $('unit').addEventListener('change', renderGas);
+    if ($('size')) $('size').addEventListener('input', renderGas);
+    if ($('unit')) $('unit').addEventListener('change', renderGas);
     document.querySelectorAll('[data-preset]').forEach(function (b) {
       b.addEventListener('click', function () {
         var kb = parseInt(b.getAttribute('data-preset'), 10);
@@ -715,14 +815,26 @@
 
     var q = null;
     try { q = new URL(location.href).searchParams.get('addr'); } catch (e) {}
-    if (q) lookup(q, false);
+    if (IS_ADDR_PAGE) {
+      if (q && L.normalizeAddress(q)) lookup(q, false);
+      else { showInvalid(); if (q) { $('addr').value = q; setStatus(t('err_invalid'), 'error'); state.statusKey = 'err_invalid'; } }
+    } else if (q) {
+      // old share links: send to the dedicated Address page
+      location.replace('address.html?addr=' + encodeURIComponent(q.trim()));
+    }
 
     loadPriceCache();
     loadEcosystem();
     setInterval(loadEcosystem, 60000);
   }
 
-  window.TWApp = { lookup: function (a) { lookup(a); } };
+  window.TWApp = {
+    lookup: function (a) { lookup(a); },
+    open: function (a) { var u = pageUrl(a); if (u) location.href = u; },
+    wallet: function () { return state.wallet; },
+    lang: function () { return state.lang; },
+    prices: function () { return state.prices; }
+  };
   window.TWMarket = {
     geckoJson: geckoJson,
     pools: function (key) { return (market[key] && market[key].pools ? market[key].pools : []).slice(); },

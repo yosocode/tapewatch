@@ -19,13 +19,14 @@
   var CALLDATA_GAS_PER_BYTE = 16;
   var ABI_OVERHEAD_BYTES = 32 * 8 + 80; // appendChunk selector/args words + typical path
 
+  /* Accepts an uppercase 0X prefix too (some wallets / explorers print it that way). */
   function isAddress(s) {
-    return typeof s === 'string' && /^0x[0-9a-fA-F]{40}$/.test(s.trim());
+    return typeof s === 'string' && /^0[xX][0-9a-fA-F]{40}$/.test(s.trim());
   }
 
   function normalizeAddress(s) {
     if (!isAddress(s)) return null;
-    return s.trim().toLowerCase();
+    return '0x' + s.trim().slice(2).toLowerCase();
   }
 
   function toBigInt(v) {
@@ -122,7 +123,8 @@
     var costWei = price !== null ? BigInt(totalGas) * price : null;
     var costOkb = costWei !== null ? toNumber(costWei, 18) : null;
     var costUsd = costOkb !== null && isFiniteNum(okbUsd) ? costOkb * okbUsd : null;
-    return {
+
+  return {
       bytes: bytes, chunks: chunks, calldataGas: calldataGas, overheadGas: overheadGas, totalGas: totalGas,
       gasPriceWei: price, costWei: costWei, costOkb: costOkb, costUsd: costUsd
     };
@@ -388,8 +390,101 @@
     return typeof code === 'string' && /^0x0?$/.test(code.trim().toLowerCase());
   }
 
+  /* ---------- $TAPE price from the TapeLiquid swap contract (X Layer) ----------
+     GeckoTerminal's $TAPE price comes from a thin Uniswap v4 "OKB / TAPE 15%" pool whose quote is far
+     above the price TapeLiquid itself trades at, and DexScreener does not index $TAPE. The official
+     TapeLiquid swap contract 0x58eaD5b41Cfd3627791D439402dd65571c286484 exposes
+     previewSwap(uint8 quote, bool tapeIn, uint256 amountIn) -> (fee, out); quote 1 = native OKB.
+     Selling 1 TAPE (1e8 units) returns OKB wei, so OKB per TAPE = out / 1e18. */
+  var TAPELIQUID_SWAP = '0x58ead5b41cfd3627791d439402dd65571c286484';
+  var PREVIEW_SWAP_SELECTOR = '31229486';
+  function pad64(hex) { return hex.replace(/^0x/, '').padStart(64, '0'); }
+  function tapeQuoteCallData(amountIn) {
+    var amt = amountIn === undefined ? 100000000n : toBigInt(amountIn);
+    return '0x' + PREVIEW_SWAP_SELECTOR + pad64('1') + pad64('1') + pad64(amt.toString(16));
+  }
+  /* eth_call result of previewSwap -> OKB per 1 TAPE (number) or null. */
+  function parseTapeQuote(result, amountIn) {
+    if (typeof result !== 'string' || !/^0x[0-9a-fA-F]{128,}$/.test(result)) return null;
+    var out = BigInt('0x' + result.slice(2 + 64, 2 + 128));
+    var amt = amountIn === undefined ? 100000000n : toBigInt(amountIn);
+    if (out <= 0n || amt <= 0n) return null;
+    var perTape = Number(out) / 1e18 / (Number(amt) / 1e8);
+    return Number.isFinite(perTape) && perTape > 0 ? perTape : null;
+  }
+  /* TapeLiquid swap event log: data = abi.encode(uint8 quote, bool tapeIn, uint256 amountIn, uint256 amountOut).
+     Returns OKB per TAPE for OKB-quoted swaps (quote 1), else null. */
+  function tapeSwapOkbPrice(log) {
+    if (!log || typeof log.data !== 'string' || log.data.length < 2 + 256) return null;
+    var d = log.data.slice(2);
+    var quote = parseInt(d.slice(0, 64), 16), tapeIn = parseInt(d.slice(64, 128), 16) === 1;
+    if (quote !== 1) return null;
+    var ain = BigInt('0x' + d.slice(128, 192)), aout = BigInt('0x' + d.slice(192, 256));
+    var okb = tapeIn ? aout : ain, tape = tapeIn ? ain : aout;
+    if (okb <= 0n || tape <= 0n) return null;
+    var p = (Number(okb) / 1e18) / (Number(tape) / 1e8);
+    return Number.isFinite(p) && p > 0 ? p : null;
+  }
+
+  /* ---------- wallet transaction helpers (Address page) ---------- */
+  function topicAddress(topic) {
+    if (typeof topic !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(topic)) return null;
+    return '0x' + topic.slice(26).toLowerCase();
+  }
+  function addressTopic(addr) {
+    var a = normalizeAddress(addr);
+    return a ? '0x' + pad64(a) : null;
+  }
+  /* IN: wallet received (and did not send). OUT: wallet sent. SELF: wallet sent to itself. */
+  function transferDirection(from, to, wallet) {
+    var w = normalizeAddress(wallet), f = normalizeAddress(from), t = normalizeAddress(to);
+    if (!w || (!f && !t)) return null;
+    if (f === w && t === w) return 'self';
+    if (t === w) return 'in';
+    if (f === w) return 'out';
+    return null;
+  }
+  /* Decode one Transfer log that involves the wallet. Handles ERC-20 and ERC-721 (tokenId in topic 3). */
+  function walletTransferRow(log, key, decimals, wallet) {
+    if (!log || !Array.isArray(log.topics) || String(log.topics[0]).toLowerCase() !== TRANSFER_TOPIC) return null;
+    var from = topicAddress(log.topics[1]), to = topicAddress(log.topics[2]);
+    if (!from || !to || typeof log.transactionHash !== 'string') return null;
+    var dir = transferDirection(from, to, wallet);
+    if (!dir) return null;
+    var nft = log.topics.length >= 4;
+    var amount = null, tokenId = null;
+    if (nft) { amount = 1; try { tokenId = BigInt(log.topics[3]).toString(); } catch (e) { tokenId = null; } }
+    else { try { amount = log.data && log.data !== '0x' ? toNumber(log.data, decimals || 0) : 0; } catch (e) { amount = null; } }
+    var ts = log.blockTimestamp ? parseInt(log.blockTimestamp, 16) : NaN;
+    var li = log.logIndex ? parseInt(log.logIndex, 16) : 0;
+    return {
+      id: log.transactionHash.toLowerCase() + ':' + li + ':' + key,
+      token: key, dir: dir, from: from, to: to, amount: amount, tokenId: tokenId,
+      kind: from === ZERO_ADDR ? 'mint' : (to === ZERO_ADDR || /^0x0{36,}dead$/.test(to) ? 'burn' : 'transfer'),
+      tx: log.transactionHash.toLowerCase(), time: Number.isFinite(ts) ? ts : null,
+      block: log.blockNumber ? parseInt(log.blockNumber, 16) : null, logIndex: li
+    };
+  }
+  function sortWalletTx(rows) {
+    return (rows || []).slice().sort(function (a, b) {
+      return (b.block || 0) - (a.block || 0) || (b.logIndex || 0) - (a.logIndex || 0) || (b.time || 0) - (a.time || 0);
+    });
+  }
+  function filterWalletTx(rows, filter) {
+    if (!filter || filter === 'all') return (rows || []).slice();
+    return (rows || []).filter(function (r) { return r && r.token === filter; });
+  }
+  /* Build the dedicated address page URL, keeping Chinese if that is the current language. */
+  function addressPageUrl(addr, lang) {
+    var a = normalizeAddress(addr);
+    if (!a) return null;
+    return 'address.html?addr=' + a + (lang === 'zh' ? '&lang=zh' : '');
+  }
   return {
     ZERO_ADDR: ZERO_ADDR, DEAD_ADDR: DEAD_ADDR, TRANSFER_TOPIC: TRANSFER_TOPIC,
+    TAPELIQUID_SWAP: TAPELIQUID_SWAP, tapeQuoteCallData: tapeQuoteCallData, parseTapeQuote: parseTapeQuote, tapeSwapOkbPrice: tapeSwapOkbPrice,
+    topicAddress: topicAddress, addressTopic: addressTopic, transferDirection: transferDirection, walletTransferRow: walletTransferRow,
+    sortWalletTx: sortWalletTx, filterWalletTx: filterWalletTx, addressPageUrl: addressPageUrl,
     parseDexScreener: parseDexScreener, parseGeckoToken: parseGeckoToken, isKnownNonWallet: isKnownNonWallet, isVerifiedEoa: isVerifiedEoa, KNOWN_NON_WALLETS: KNOWN_NON_WALLETS,
     normalizeTrade: normalizeTrade, normalizeTransferLog: normalizeTransferLog,
     mergeActivity: mergeActivity, filterActivity: filterActivity, relativeTime: relativeTime,

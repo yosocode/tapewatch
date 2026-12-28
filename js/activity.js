@@ -427,7 +427,7 @@
   function txLink(row) {
     var a = el('a', 'txlink mono', row.tx.slice(0, 8) + '…' + row.tx.slice(-4));
     a.href = row.token === 'bem' ? 'https://bscscan.com/tx/' + row.tx : 'https://www.oklink.com/x-layer/tx/' + row.tx;
-    a.target = '_blank'; a.rel = 'noopener';
+    a.target = '_blank'; a.rel = 'noopener noreferrer';
     a.title = row.tx + ' · ' + (row.token === 'bem' ? 'BscScan' : 'OKLink');
     return a;
   }
@@ -506,7 +506,7 @@
       if (S.topTab === 'tape' || S.topTab === 'nft') xl = true;
       var a = el('a', 'expl');
       a.href = xl ? 'https://www.oklink.com/x-layer/address/' + w.address : 'https://bscscan.com/address/' + w.address;
-      a.target = '_blank'; a.rel = 'noopener';
+      a.target = '_blank'; a.rel = 'noopener noreferrer';
       a.title = xl ? 'OKLink' : 'BscScan';
       a.setAttribute('aria-label', (xl ? 'OKLink' : 'BscScan') + ' ' + w.address);
       a.innerHTML = '<svg class="ic"><use href="#i-ext"/></svg>';
@@ -564,9 +564,7 @@
       var b = e.target.closest ? e.target.closest('[data-wallet]') : null;
       if (!b) return;
       var a = b.getAttribute('data-wallet');
-      if (window.TWApp && window.TWApp.lookup) window.TWApp.lookup(a);
-      var pf = $('portfolio');
-      if (pf) pf.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (window.TWApp && window.TWApp.open) window.TWApp.open(a);
     });
     cachedPrices();
     loadCache();

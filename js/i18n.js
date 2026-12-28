@@ -23,7 +23,7 @@
       eco_title: 'Live ecosystem',
       eco_bem: '$BEM price', eco_tape: '$TAPE price', eco_okb: 'OKB price', eco_floor: 'TapeCode-Test1 floor',
       eco_gas: 'X Layer gas', eco_block: 'X Layer block',
-      eco_bem_sub: 'BNB Chain · GeckoTerminal', eco_tape_sub: 'TapeLiquid · X Layer · GeckoTerminal',
+      eco_bem_sub: 'BNB Chain · DexScreener', eco_tape_sub: 'X Layer · TapeLiquid swap quote',
       eco_okb_sub: 'OKB / USDT', eco_floor_sub: 'X Layer · OKX via darkhouse.online',
       eco_gas_sub: 'eth_gasPrice', eco_block_sub: 'latest block',
       change24: '24h', loading: 'Loading…', unavailable: 'Unavailable', updated: 'Updated',
@@ -57,7 +57,16 @@
       err_size: 'Enter a valid size, e.g. 200 KB.',
       footer_ro: 'Read-only. TapeWatch never asks for a wallet connection, signature or private key.',
       footer_os: 'Open source (MIT) · Built for TapeGit',
-      footer_data: 'Data: public BSC & X Layer RPC, GeckoTerminal, GoPlus, OKX, darkhouse.online.'
+      footer_data: 'Data: public BSC & X Layer RPC, DexScreener, GeckoTerminal, TapeLiquid, GoPlus, OKX, darkhouse.online.',
+      nav_sections: 'Sections', nav_home: 'Home', chains_both: 'BNB Chain · X Layer',
+      addr_title_doc: 'Address — TapeWatch', addr_page_title: 'Address', back_home: 'Back to TapeWatch home',
+      wtx_title: 'Wallet Transactions', wtx_dir: 'In/Out', wtx_from: 'From', wtx_to: 'To', wtx_amount: 'Amount', wtx_age: 'Age', wtx_tx: 'Txn hash',
+      dir_in: 'IN', dir_out: 'OUT', dir_self: 'SELF',
+      wtx_window: 'Scanned', wtx_last: 'last', wtx_blocks: 'blocks', wtx_min: 'min',
+      wtx_scanning: 'Scanning recent blocks…', wtx_showing: 'Showing the latest {n} of {m} transfers.',
+      wtx_none: 'No $BEM, $TAPE or TapeCode-Test1 transfers for this wallet in the scanned window.',
+      wtx_bem_failed: '$BEM transfers could not be read right now.', wtx_xl_failed: '$TAPE / NFT transfers could not be read right now.',
+      wtx_full: 'Full history:'
     },
     zh: {
       title: 'TapeWatch — TapeOut 资产追踪与 TapeGit 推送 Gas 估算',
@@ -81,7 +90,7 @@
       eco_title: '实时生态行情',
       eco_bem: '$BEM 价格', eco_tape: '$TAPE 价格', eco_okb: 'OKB 价格', eco_floor: 'TapeCode-Test1 地板价',
       eco_gas: 'X Layer Gas 价格', eco_block: 'X Layer 区块',
-      eco_bem_sub: 'BNB 链 · GeckoTerminal', eco_tape_sub: 'TapeLiquid · X Layer · GeckoTerminal',
+      eco_bem_sub: 'BNB 链 · DexScreener', eco_tape_sub: 'X Layer · TapeLiquid 兑换报价',
       eco_okb_sub: 'OKB / USDT', eco_floor_sub: 'X Layer · OKX（经 darkhouse.online）',
       eco_gas_sub: 'eth_gasPrice', eco_block_sub: '最新区块',
       change24: '24小时', loading: '加载中…', unavailable: '暂不可用', updated: '更新于',
@@ -115,7 +124,16 @@
       err_size: '请输入有效大小，例如 200 KB。',
       footer_ro: '只读。TapeWatch 从不要求连接钱包、签名或私钥。',
       footer_os: '开源（MIT）· 为 TapeGit 而建',
-      footer_data: '数据来源：公共 BSC 与 X Layer RPC、GeckoTerminal、GoPlus、OKX、darkhouse.online。'
+      footer_data: '数据来源：公共 BSC 与 X Layer RPC、DexScreener、GeckoTerminal、TapeLiquid、GoPlus、OKX、darkhouse.online。',
+      nav_sections: '栏目', nav_home: '首页', chains_both: 'BNB 链 · X Layer',
+      addr_title_doc: '地址 — TapeWatch', addr_page_title: '地址', back_home: '返回 TapeWatch 首页',
+      wtx_title: '钱包交易', wtx_dir: '转入/转出', wtx_from: '发送方', wtx_to: '接收方', wtx_amount: '数量', wtx_age: '时间', wtx_tx: '交易哈希',
+      dir_in: '转入', dir_out: '转出', dir_self: '自转',
+      wtx_window: '已扫描', wtx_last: '最近', wtx_blocks: '个区块', wtx_min: '分钟',
+      wtx_scanning: '正在扫描最近的区块…', wtx_showing: '显示最新 {n} 笔，共 {m} 笔转账。',
+      wtx_none: '在已扫描的区块范围内，该钱包没有 $BEM、$TAPE 或 TapeCode-Test1 转账。',
+      wtx_bem_failed: '暂时无法读取 $BEM 转账。', wtx_xl_failed: '暂时无法读取 $TAPE / NFT 转账。',
+      wtx_full: '完整历史：'
     }
   };
 })(typeof self !== 'undefined' ? self : this);

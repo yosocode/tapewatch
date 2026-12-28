@@ -21,6 +21,8 @@
     var q = new URLSearchParams(location.search).get('lang');
     var l = (q === 'zh' || q === 'en') ? q : localStorage.getItem('tapewatch-lang');
     if (l === 'zh') d.lang = 'zh-CN';
+    var a = new URLSearchParams(location.search).get('addr');
+    if (a !== null) location.replace('address.html?addr=' + encodeURIComponent(a.trim()) + (l === 'zh' || l === 'en' ? '&lang=' + l : '') + location.hash);
   } catch (e) {}
 })();
 </script>
@@ -77,9 +79,9 @@
       </span>
       <span class="brand-txt"><strong>Tape<span>Watch</span></strong><small data-i18n="tagline">TapeOut portfolio tracker &amp; TapeGit push gas estimator</small></span>
     </a>
-    <nav class="nav" aria-label="Sections">
+    <nav class="nav" data-i18n-aria="nav_sections" aria-label="Sections">
       <a href="#ecosystem" data-i18n="nav_overview">Overview</a>
-      <a href="#portfolio" data-i18n="nav_portfolio">Portfolio</a>
+      <a href="#watchlist" data-i18n="watchlist">Watchlist</a>
       <a href="#activity" data-i18n="nav_activity">Activity</a>
       <a href="#gas" data-i18n="nav_gas">Gas Estimator</a>
     </nav>
@@ -125,11 +127,11 @@
     <div class="stats-grid">
       <div class="stat" data-eco="bem">
         <span class="stat-ic"><svg class="ic"><use href="#i-coin"/></svg></span>
-        <div class="stat-body"><span class="stat-k" data-i18n="eco_bem">$BEM price</span><div class="stat-line"><strong id="eco-bem" class="eco-v" data-loading="1">Loading…</strong><span id="eco-bem-chg" class="chg"></span></div><span class="stat-s" data-i18n="eco_bem_sub">BNB Chain · GeckoTerminal</span></div>
+        <div class="stat-body"><span class="stat-k" data-i18n="eco_bem">$BEM price</span><div class="stat-line"><strong id="eco-bem" class="eco-v" data-loading="1">Loading…</strong><span id="eco-bem-chg" class="chg"></span></div><span class="stat-s" data-i18n="eco_bem_sub">BNB Chain · DexScreener</span></div>
       </div>
       <div class="stat" data-eco="tape">
         <span class="stat-ic"><svg class="ic"><use href="#i-drop"/></svg></span>
-        <div class="stat-body"><span class="stat-k" data-i18n="eco_tape">$TAPE price</span><div class="stat-line"><strong id="eco-tape" class="eco-v" data-loading="1">Loading…</strong><span id="eco-tape-chg" class="chg"></span></div><span class="stat-s" data-i18n="eco_tape_sub">TapeLiquid · X Layer · GeckoTerminal</span></div>
+        <div class="stat-body"><span class="stat-k" data-i18n="eco_tape">$TAPE price</span><div class="stat-line"><strong id="eco-tape" class="eco-v" data-loading="1">Loading…</strong><span id="eco-tape-chg" class="chg"></span></div><span class="stat-s" data-i18n="eco_tape_sub">X Layer · TapeLiquid swap quote</span></div>
       </div>
       <div class="stat" data-eco="okb">
         <span class="stat-ic"><svg class="ic"><use href="#i-layers"/></svg></span>
@@ -196,63 +198,15 @@
     </div>
   </section>
 
-  <!-- Wallet portfolio explorer panel -->
-  <section id="portfolio" class="pf-section">
-    <div class="sec-head">
-      <h2><svg class="ic"><use href="#i-wallet"/></svg><span data-i18n="pf_title">Wallet portfolio lookup</span></h2>
-      <p class="muted" data-i18n="pf_desc">Paste any 0x address. Balances are read directly from public BSC and X Layer RPC nodes.</p>
-    </div>
-
-    <p id="pf-empty" class="card empty"><span class="empty-ic"><svg class="ic"><use href="#i-search"/></svg></span><span data-i18n="empty_state">Enter a wallet address above to see its TapeOut holdings.</span></p>
-
-    <div id="pf-result" class="card pf" hidden>
-      <div class="pf-head">
-        <div class="pf-id">
-          <span class="pf-k" data-i18n="addr_label">Wallet address</span>
-          <div class="pf-addr-row">
-            <span class="addr-line"><code id="pf-addr" class="mono"></code>
-            <button id="copy-addr" class="icon-btn" type="button" data-i18n-aria="copy_addr" aria-label="Copy address" title="Copy address"><svg class="ic"><use href="#i-copy"/></svg></button></span>
-            <span class="pf-btns"><button id="watch-toggle" class="btn ghost small-btn" type="button" hidden></button>
-            <button id="share" class="btn ghost small-btn"><svg class="ic"><use href="#i-link"/></svg><span class="lbl" data-i18n="share">Copy share link</span></button></span>
-          </div>
-        </div>
-        <div class="pf-total">
-          <span class="pf-k" data-i18n="total_title">Total portfolio value</span>
-          <strong id="pf-total" class="total-v">—</strong>
-          <span id="pf-partial" class="muted small" hidden></span>
-        </div>
-        <div class="alloc">
-          <div class="alloc-head"><span data-i18n="alloc_title">Asset allocation</span></div>
-          <div id="alloc-bar" class="alloc-bar" role="img" aria-label="Asset allocation"></div>
-          <ul id="alloc-legend" class="alloc-legend"></ul>
-        </div>
-      </div>
-
-      <div class="panel-head"><h3 data-i18n="holdings_title">Token &amp; NFT Holdings</h3><span class="muted small">BNB Chain · X Layer</span></div>
-      <div class="table-wrap">
-        <table class="tbl">
-          <thead><tr>
-            <th data-col="col_asset" data-i18n="col_asset">Asset</th><th data-col="col_chain" data-i18n="col_chain">Chain</th><th data-col="col_balance" data-i18n="col_balance">Balance</th><th data-col="col_price" data-i18n="col_price">Price</th><th data-col="col_value" data-i18n="col_value">USD value</th>
-          </tr></thead>
-          <tbody id="pf-rows"></tbody>
-        </table>
-      </div>
-      <div class="links">
-        <span class="muted small" data-i18n="links">Explorer links</span>
-        <a id="lnk-bscscan" class="lpill" href="https://bscscan.com" target="_blank" rel="noopener"><span data-i18n="link_bscscan">BscScan</span><svg class="ic"><use href="#i-ext"/></svg></a>
-        <a id="lnk-oklink" class="lpill" href="https://www.oklink.com/x-layer" target="_blank" rel="noopener"><span data-i18n="link_oklink">OKLink X Layer</span><svg class="ic"><use href="#i-ext"/></svg></a>
-        <a id="lnk-market" class="lpill" href="https://darkhouse.online/" target="_blank" rel="noopener"><span data-i18n="link_market">TapeOut NFT Marketplace</span><svg class="ic"><use href="#i-ext"/></svg></a>
-        <a id="lnk-tapeliquid" class="lpill" href="https://tapeliquid.net/" target="_blank" rel="noopener"><span data-i18n="link_tapeliquid">TapeLiquid</span><svg class="ic"><use href="#i-ext"/></svg></a>
-        <a id="lnk-tape-token" class="lpill" href="https://www.oklink.com/x-layer" target="_blank" rel="noopener"><span data-i18n="link_tape_token">$TAPE on OKLink</span><svg class="ic"><use href="#i-ext"/></svg></a>
-      </div>
-    </div>
-
+  <!-- Watchlist -->
+  <section id="watchlist" class="watch-section">
     <div class="card watch">
       <h3><svg class="ic"><use href="#i-star"/></svg><span data-i18n="watchlist">Watchlist</span></h3>
       <ul id="watch-list" class="watch-list"></ul>
       <p id="watch-empty" class="muted small" data-i18n="watch_empty">No saved wallets yet. Look up an address and tap “Save to watchlist”.</p>
     </div>
   </section>
+
 
   <!-- TapeGit push gas estimator -->
   <section id="gas" class="card gas-card">
@@ -311,8 +265,8 @@
     <div class="foot-brand"><span class="logo sm" aria-hidden="true"><svg viewBox="0 0 40 40"><rect x="1" y="1" width="38" height="38" rx="10" fill="url(#lg)"/><path d="M7 21.5h5.5l3.2-7.5 5 13 3.6-8.5 2.4 3h6.3" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="31.5" cy="9" r="3.6" fill="#f0b90b" stroke="#fff" stroke-width="1.2"/></svg></span><strong>Tape<span>Watch</span></strong></div>
     <div>
       <p data-i18n="footer_ro">Read-only. TapeWatch never asks for a wallet connection, signature or private key.</p>
-      <p><span data-i18n="footer_os">Open source (MIT) · Built for TapeGit</span> · <a href="https://github.com/yosocode/tapewatch" target="_blank" rel="noopener">GitHub</a> · <a href="https://tapegit.com/" target="_blank" rel="noopener">TapeGit</a></p>
-      <p class="muted" data-i18n="footer_data">Data: public BSC &amp; X Layer RPC, GeckoTerminal, OKX, darkhouse.online.</p>
+      <p><span data-i18n="footer_os">Open source (MIT) · Built for TapeGit</span> · <a href="https://github.com/yosocode/tapewatch" target="_blank" rel="noopener noreferrer">GitHub</a> · <a href="https://tapegit.com/" target="_blank" rel="noopener noreferrer">TapeGit</a></p>
+      <p class="muted" data-i18n="footer_data">Data: public BSC &amp; X Layer RPC, DexScreener, GeckoTerminal, TapeLiquid, GoPlus, OKX, darkhouse.online.</p>
     </div>
   </div>
 </footer>
