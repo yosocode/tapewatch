@@ -149,7 +149,18 @@
   }
 
   /* ---------- ecosystem bar ---------- */
+  var TICK = { 'eco-bem': 'tk-bem', 'eco-tape': 'tk-tape', 'eco-okb': 'tk-okb', 'eco-gas': 'tk-gas' };
+  function setTick(id, value, chg) {
+    var tk = TICK[id]; if (!tk || !$(tk)) return;
+    $(tk).textContent = value;
+    if (chg !== undefined && $(tk + '-chg')) {
+      var c = $(tk + '-chg');
+      c.textContent = chg === null || chg === undefined ? '' : '(' + fmtChg(chg) + ')';
+      c.className = 'chg ' + (chg > 0 ? 'up' : chg < 0 ? 'down' : '');
+    }
+  }
   function setEco(id, value, chg) {
+    setTick(id, value, chg);
     var el = $(id);
     el.textContent = value;
     el.removeAttribute('data-loading');
@@ -180,6 +191,7 @@
   }
 
   function setEcoFail(id) {
+    setTick(id, '—');
     var el = $(id);
     el.textContent = t('unavailable');
     el.removeAttribute('data-loading');
@@ -280,6 +292,61 @@
     });
   }
 
+  var ALLOC = [
+    { key: 'bem', label: '$BEM' }, { key: 'tape', label: '$TAPE' }, { key: 'bnb', label: 'BNB' },
+    { key: 'okb', label: 'OKB' }, { key: 'nft', label: 'TapeCode-Test1' }
+  ];
+  function fmtPct(x) {
+    if (!x) return '0%';
+    if (x < 0.1) return '<0.1%';
+    return (x >= 99.95 ? '100' : x.toFixed(x < 10 ? 1 : 1)) + '%';
+  }
+  function svgUse(id) {
+    var ns = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    var u = document.createElementNS(ns, 'use');
+    u.setAttribute('href', '#' + id);
+    svg.appendChild(u);
+    return svg;
+  }
+  function tokenIcon(key) {
+    var el = document.createElement('span');
+    el.className = 'tok tok-' + key;
+    el.setAttribute('aria-hidden', 'true');
+    if (key === 'bem') el.textContent = 'B';
+    else if (key === 'tape') el.textContent = 'T';
+    else if (key === 'bnb') el.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M12 3.2 14.6 5.8 12 8.4 9.4 5.8zM5.8 9.4 8.4 12 5.8 14.6 3.2 12zM18.2 9.4 20.8 12 18.2 14.6 15.6 12zM12 15.6 14.6 18.2 12 20.8 9.4 18.2zM12 9.3 14.7 12 12 14.7 9.3 12z"/></svg>';
+    else if (key === 'okb') el.innerHTML = '<i></i><i></i><i></i><i></i>';
+    else el.appendChild(svgUse('i-image'));
+    return el;
+  }
+  function renderAllocation(share, sum) {
+    var bar = $('alloc-bar'), legend = $('alloc-legend');
+    if (!bar || !legend) return;
+    bar.innerHTML = ''; legend.innerHTML = '';
+    bar.classList.toggle('empty', !(sum > 0));
+    ALLOC.forEach(function (a) {
+      var pct = share[a.key] || 0;
+      if (sum > 0 && pct > 0) {
+        var seg = document.createElement('span');
+        seg.className = 'c-' + a.key;
+        seg.style.width = pct + '%';
+        seg.title = a.label + ' ' + fmtPct(pct);
+        bar.appendChild(seg);
+      }
+      var li = document.createElement('li');
+      li.className = 'c-' + a.key + (pct > 0 ? '' : ' zero');
+      var i = document.createElement('i');
+      var name = document.createElement('span');
+      name.textContent = a.label;
+      var b = document.createElement('b');
+      b.textContent = sum > 0 ? fmtPct(pct) : '—';
+      li.appendChild(i); li.appendChild(name); li.appendChild(b);
+      legend.appendChild(li);
+    });
+  }
+
   function renderPortfolio() {
     if (!state.wallet || !state.balances) return;
     var b = state.balances, p = state.prices;
@@ -298,6 +365,12 @@
     tot.rows.forEach(function (r) { usd[r.key] = r.usd; });
 
     $('pf-addr').textContent = state.wallet;
+    $('pf-addr').title = state.wallet;
+    var share = {};
+    var shareSum = 0;
+    ['bem', 'tape', 'bnb', 'okb', 'nft'].forEach(function (k) { if (typeof usd[k] === 'number' && usd[k] > 0) shareSum += usd[k]; });
+    ['bem', 'tape', 'bnb', 'okb', 'nft'].forEach(function (k) { share[k] = shareSum > 0 && typeof usd[k] === 'number' && usd[k] > 0 ? usd[k] / shareSum * 100 : 0; });
+    renderAllocation(share, shareSum);
     var rows = [
       { key: 'bem', name: t('a_bem'), chain: t('chain_bsc'), bal: b.bem === null ? null : fmtAmount(b.bem, 8) + ' BEM', price: p.bem === null ? '—' : fmtUsd(p.bem, true) },
       { key: 'tape', name: t('a_tape'), chain: t('chain_xl'), bal: b.tape === null ? null : fmtAmount(b.tape, 8) + ' TAPE', price: p.tape === null ? '—' : fmtUsd(p.tape, true) },
@@ -318,8 +391,35 @@
       var labels = ['col_asset', 'col_chain', 'col_balance', 'col_price', 'col_value'];
       [r.name, r.chain, balTxt, r.price, valTxt].forEach(function (txt, i) {
         var td = document.createElement('td');
-        td.textContent = txt;
         td.setAttribute('data-label', t(labels[i]));
+        if (i === 0) {
+          var cell = document.createElement('span');
+          cell.className = 'asset-cell';
+          cell.appendChild(tokenIcon(r.key));
+          var meta = document.createElement('span');
+          meta.className = 'asset-meta';
+          var nm = document.createElement('span');
+          nm.className = 'asset-name';
+          nm.textContent = txt;
+          meta.appendChild(nm);
+          if (shareSum > 0) {
+            var sh = document.createElement('span');
+            sh.className = 'asset-share';
+            sh.textContent = fmtPct(share[r.key]) + ' ' + t('of_portfolio');
+            meta.appendChild(sh);
+          }
+          cell.appendChild(meta);
+          td.appendChild(cell);
+        } else if (i === 1) {
+          var cp = document.createElement('span');
+          cp.className = 'chain-pill ' + (r.key === 'bem' || r.key === 'bnb' ? 'bsc' : 'xl');
+          var dot = document.createElement('i');
+          cp.appendChild(dot);
+          cp.appendChild(document.createTextNode(txt));
+          td.appendChild(cp);
+        } else {
+          td.textContent = txt;
+        }
         if (i === 2 && r.extra) {
           var s = document.createElement('span');
           s.className = 'sub';
@@ -327,6 +427,7 @@
           td.appendChild(s);
         }
         if (i === 2 && r.bal === null) td.className = 'bad';
+        if (i === 4) td.className = 'val' + (usd[r.key] === 0 ? ' zero' : '');
         tr.appendChild(td);
       });
       body.appendChild(tr);
@@ -384,8 +485,26 @@
     var unit = $('unit').value;
     return L.parseSize(v, unit);
   }
+  /* Log slider: 0..1000 -> 1 KB .. 10 MB */
+  var SL_MIN = 1024, SL_MAX = 10 * 1024 * 1024;
+  function sliderToKb(v) { return SL_MIN * Math.pow(SL_MAX / SL_MIN, v / 1000) / 1024; }
+  function syncSlider(bytes) {
+    var sl = $('size-range');
+    if (!sl) return;
+    var p = 0;
+    if (bytes !== null && bytes > 0) p = Math.log(Math.max(SL_MIN, Math.min(SL_MAX, bytes)) / SL_MIN) / Math.log(SL_MAX / SL_MIN) * 1000;
+    if (document.activeElement !== sl || bytes === null) sl.value = String(Math.round(p));
+    else if (!sl.matches(':active')) sl.value = String(Math.round(p));
+    sl.style.setProperty('--p', (parseFloat(sl.value) / 10) + '%');
+    var cur = currentBytes();
+    document.querySelectorAll('[data-preset]').forEach(function (b) {
+      var kb = parseInt(b.getAttribute('data-preset'), 10);
+      b.classList.toggle('on', cur !== null && Math.abs(cur - kb * 1024) < 1);
+    });
+  }
   function renderGas() {
     var bytes = currentBytes();
+    syncSlider(bytes);
     var err = $('size-err');
     if (bytes === null) {
       err.hidden = false; err.textContent = t('err_size');
@@ -422,11 +541,11 @@
     document.querySelectorAll('[data-i18n-ph]').forEach(function (el) { el.setAttribute('placeholder', t(el.getAttribute('data-i18n-ph'))); });
     document.querySelectorAll('[data-loading]').forEach(function (el) { el.textContent = t('loading'); });
     document.querySelectorAll('[data-i18n-aria]').forEach(function (el) { el.setAttribute('aria-label', t(el.getAttribute('data-i18n-aria'))); });
-    $('lang-toggle').textContent = state.lang === 'zh' ? 'EN' : '中文';
+    ($('lang-toggle').querySelector('.lbl') || $('lang-toggle')).textContent = state.lang === 'zh' ? 'EN' : '中文';
     $('lang-toggle').setAttribute('aria-label', t('lang_label'));
     // re-render dynamic text
     ['eco-bem', 'eco-tape', 'eco-okb', 'eco-floor', 'eco-gas', 'eco-block'].forEach(function (id) {
-      if ($(id).classList.contains('muted')) $(id).textContent = t('unavailable');
+      if ($(id).classList.contains('muted')) { $(id).textContent = t('unavailable'); setTick(id, '—'); }
     });
     [['eco-bem', 'bemChg'], ['eco-tape', 'tapeChg'], ['eco-okb', 'okbChg']].forEach(function (pair) {
       var c = state.prices[pair[1]];
@@ -486,8 +605,22 @@
     });
     $('share').addEventListener('click', function () {
       var url = location.href;
-      var done = function () { $('share').textContent = t('copied'); setTimeout(function () { $('share').textContent = t('share'); }, 1500); };
+      var lbl = $('share').querySelector('.lbl') || $('share');
+      var done = function () { lbl.textContent = t('copied'); setTimeout(function () { lbl.textContent = t('share'); }, 1500); };
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, function () {});
+    });
+    $('copy-addr').addEventListener('click', function () {
+      if (!state.wallet) return;
+      var btn = $('copy-addr');
+      var done = function () { btn.classList.add('done'); setTimeout(function () { btn.classList.remove('done'); }, 1200); };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(state.wallet).then(done, function () {});
+    });
+    $('size-range').addEventListener('input', function () {
+      var kb = sliderToKb(parseFloat(this.value));
+      kb = kb < 10 ? Math.round(kb * 10) / 10 : Math.round(kb);
+      if (kb >= 1024) { $('size').value = String(Math.round(kb / 1024 * 1000) / 1000); $('unit').value = 'MB'; }
+      else { $('size').value = String(kb); $('unit').value = 'KB'; }
+      renderGas();
     });
     $('refresh').addEventListener('click', function () {
       loadEcosystem();
