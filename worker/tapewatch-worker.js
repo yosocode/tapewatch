@@ -409,7 +409,8 @@ async function proxy(request, url) {
     const v = request.headers.get(h);
     if (v) headers.set(h, v);
   }
-  const r = await fetch(target, { method: request.method, headers, redirect: 'follow' });
+  // no-store: always read the latest GitHub Pages file instead of a stale copy in Cloudflare's fetch cache.
+  const r = await fetch(target, { method: request.method, headers, redirect: 'follow', cache: 'no-store' });
   const out = new Headers(r.headers);
   out.delete('content-security-policy');
   out.set('X-TapeWatch-Proxy', 'github-pages');
